@@ -1,0 +1,85 @@
+/* Стили приложения «Квесты по Python». Только токены из workspace.css: литералов цвета и кегля нет. */
+
+body { font-size: var(--fs-3); }
+a { color: var(--accent); }
+.nq-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Шапка страницы: уровень и полоса опыта */
+.nq-head-meta { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+.nq-bar { position: relative; height: 8px; width: 220px; max-width: 100%; background: var(--s3); border-radius: var(--r-pill); overflow: hidden; }
+.nq-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 400ms ease; }
+.nq-bar.wide { width: 100%; height: 10px; }
+.nq-lvl { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: var(--r-btn); background: var(--accent-soft); color: var(--accent); font-family: var(--font-display); font-weight: 700; font-size: var(--fs-2); }
+
+/* Таблица */
+.nq-scroll { overflow-x: auto; }
+.nq-title { font-weight: 500; }
+.nq-sub { font-size: var(--fs-2); color: var(--muted); margin-top: 2px; }
+.nq-chance { display: inline-flex; align-items: center; gap: 8px; }
+.nq-chance .nq-bar { width: 56px; height: 6px; }
+.nq-me td { background: var(--accent-soft); }
+.nq-rank { font-family: var(--font-display); font-weight: 700; color: var(--muted); }
+.nq-rank.top { color: var(--accent-2); }
+.tbl td.right, .tbl th.right { text-align: right; }
+
+/* Карточка задачи */
+.nq-task > * { min-width: 0; }
+.nq-task { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.nq-task-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; }
+.nq-task-h h2 { font-size: var(--fs-5); font-weight: 600; }
+.nq-code { margin: 0; font-family: var(--font-mono); font-size: var(--fs-3); line-height: 1.65; background: var(--s2); border: 1px solid var(--border); border-radius: var(--r-btn); padding: 14px 0; overflow-x: auto; counter-reset: ln; }
+.nq-code .ln { display: block; padding: 0 16px 0 0; white-space: pre; }
+.nq-code .ln::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 36px; margin-right: 14px; text-align: right; color: var(--muted2); user-select: none; }
+.tk-kw { color: var(--role); font-weight: 600; }
+.tk-str { color: var(--green-text); }
+.tk-num { color: var(--amber-text); }
+.tk-fn { color: var(--accent); }
+.tk-com { color: var(--muted2); font-style: italic; }
+.nq-answer { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.nq-answer .input { flex: 1 1 240px; font-family: var(--font-mono); }
+.nq-q { font-weight: 600; margin: 16px 0 0; }
+.nq-stack { display: flex; flex-direction: column; gap: 12px; }
+.nq-facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: var(--fs-3); }
+.nq-facts dt { color: var(--muted); }
+.nq-facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
+.nq-reveal { font-family: var(--font-mono); background: var(--s2); border: 1px dashed var(--border-strong); border-radius: var(--r-btn); padding: 10px 14px; white-space: pre-wrap; }
+.nq-confirm { border-left: 3px solid var(--amber); }
+.nq-confirm p { margin-bottom: 12px; }
+.nq-result { margin-top: 14px; }
+.nq-result .row { flex-wrap: wrap; margin-top: 8px; }
+
+/* Прогресс */
+.nq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.nq-big { font-family: var(--font-display); font-size: var(--fs-6); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.nq-badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.nq-badge { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-btn); background: var(--s2); }
+.nq-badge-ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-2); background: var(--s3); color: var(--muted2); }
+.nq-badge.earned { background: var(--s1); border-color: var(--accent-soft-2); }
+.nq-badge.earned .nq-badge-ic { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--s1); }
+.nq-badge-t { font-size: var(--fs-2); font-weight: 600; }
+.nq-badge-s { font-size: var(--fs-1); color: var(--muted); margin-top: 2px; }
+.nq-badge:not(.earned) .nq-badge-t { color: var(--muted); }
+.nq-spark { width: 100%; height: 120px; display: block; }
+.nq-spark .ax { stroke: var(--border); }
+.nq-spark .target { stroke: var(--muted2); stroke-dasharray: 3 4; }
+.nq-spark .line { fill: none; stroke: var(--accent-2); stroke-width: 2; }
+.nq-spark .area { fill: var(--accent-soft); }
+.nq-spark .pt-ok { fill: var(--green); }
+.nq-spark .pt-fail { fill: var(--red); }
+.nq-spark text { fill: var(--muted); font-size: var(--fs-1); font-family: var(--font-sans); }
+
+.nq-loading { padding: 26px 16px; color: var(--muted); text-align: center; }
+.nq-err .wx-empty-ic { background: var(--red-soft); color: var(--red-text); }
+.nq-pop { animation: nq-pop 420ms ease; }
+@keyframes nq-pop { 0% { transform: scale(0.96); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .nq-pop { animation: none; } .nq-bar > span { transition: none; } }
+
+@media (max-width: 860px) {
+  .nq-task { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .nq-hide-sm { display: none; }
+  .nq-bar { width: 160px; }
+  .list-filters .input { flex: 1 1 100%; }
+}
+.hr-tab { text-decoration: none; }

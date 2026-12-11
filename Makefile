@@ -22,3 +22,11 @@ report:
 	$(PY) -m bench.report
 
 .PHONY: install test simulate micro up load report
+
+demo:          # сервис с веб-интерфейсом и 18 синтетическими студентами: http://127.0.0.1:8000/app/
+	NIRM_DEMO=1 $(PY) -m uvicorn services.gamification_api.app:app --port 8000
+
+e2e:           # нужен playwright: pip install playwright && python -m playwright install chromium
+	$(PY) -m pytest -v tests/test_e2e_ui.py
+
+.PHONY: demo e2e
