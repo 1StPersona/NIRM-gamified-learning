@@ -44,34 +44,50 @@ package "gamification.adaptive (2.3)" {
   }
 }
 package "services.gamification_api" {
-  class SubmissionEvent <<pydantic>> {
-    + user_id : str
-    + task_id : str
-    + solved : bool
-    + attempts : int
-  }
-  class SubmissionResult <<pydantic>> {
-    + xp_gained : int
-    + xp_total : int
-    + level : int
+  class UserState <<dataclass>> {
+    + xp : int
     + theta : float
-    + next_task : str
+    + first_try : int
+    + streak : int
+    + last_day : str
+    + solved : set[str]
+    + revealed : set[str]
+    + badges : set[str]
+    + tries : dict[str, int]
+  }
+  class Change <<dataclass>> {
+    + xp_delta : int
+    + theta_delta : float
+    + d_delta : float
+    + solved_task : str
+    + new_badges : set[str]
+    + entry : dict
   }
   interface Store <<Protocol>> {
-    + get_user(user_id)
-    + save_user(user_id, xp, theta)
-    + get_task(task_id) : float
-    + save_task(task_id, d)
-    + top(n)
+    + snapshot(user_id, task_id)
+    + apply(user_id, ch : Change)
+    + all_tasks() : dict[str, float]
+    + top(n, offset)
+    + rank(user_id) : int
+    + history(user_id, offset, limit)
   }
   class MemoryStore
   class RedisStore {
     - r : redis.Redis
+    атомарные HINCRBY / ZADD
+  }
+  class Catalog <<module>> {
+    + CATALOG : dict[str, Task]
+    + check(task_id, answer) : bool
   }
   class GamificationAPI <<FastAPI>> {
+    + process(store, user_id, task_id, solved, attempts)
+    + POST /api/tasks/{id}/answer
+    + POST /api/tasks/{id}/give-up
+    + GET /api/tasks, /api/recommend
+    + GET /api/users/{id}, /history
+    + GET /api/leaderboard
     + POST /events/submission
-    + GET /leaderboard
-    + GET /health
   }
 }
 MetricsModule ..> UserPeriodStats : использует
@@ -79,8 +95,9 @@ ProgressionModule ..> Profile : изменяет
 Store <|.. MemoryStore
 Store <|.. RedisStore
 GamificationAPI o--> "1" Store
-GamificationAPI ..> SubmissionEvent : принимает
-GamificationAPI ..> SubmissionResult : возвращает
+GamificationAPI ..> Catalog : проверка ответа
+Store ..> UserState : возвращает
+Store ..> Change : применяет
 GamificationAPI ..> AdaptiveModule
 GamificationAPI ..> ProgressionModule
 @enduml
