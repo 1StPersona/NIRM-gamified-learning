@@ -1,0 +1,86 @@
+@startuml
+!include _style.iuml
+package "gamification.metrics (2.1)" {
+  class UserPeriodStats <<frozen dataclass>> {
+    + sessions : int
+    + period_days : float
+    + attempted : int
+    + solved : int
+    + active_days : int
+  }
+  class MetricsModule <<module>> {
+    + DEFAULT_WEIGHTS : Mapping
+    + activity_rate(s) : float
+    + completion_rate(s) : float
+    + stability(s) : float
+    + engagement_index(s, weights) : float
+  }
+}
+package "gamification.progression (2.2)" {
+  class Profile <<dataclass>> {
+    + xp : int
+    + solved : int
+    + streak_days : int
+    + first_try_solved : int
+    + badges : set[str]
+    + level : int {readOnly}
+  }
+  class ProgressionModule <<module>> {
+    + BADGES : dict[str, Predicate]
+    + xp_for_solution(d, attempts, streak) : int
+    + xp_to_reach(level) : int
+    + level_for_xp(xp) : int
+    + apply_solution(p, d, attempts)
+  }
+}
+package "gamification.adaptive (2.3)" {
+  class AdaptiveModule <<module>> {
+    + TARGET_P = 0.7
+    + K_STUDENT = 0.2
+    + K_TASK = 0.1
+    + p_success(theta, d) : float
+    + elo_update(theta, d, solved)
+    + select_task(theta, tasks) : str
+  }
+}
+package "services.gamification_api" {
+  class SubmissionEvent <<pydantic>> {
+    + user_id : str
+    + task_id : str
+    + solved : bool
+    + attempts : int
+  }
+  class SubmissionResult <<pydantic>> {
+    + xp_gained : int
+    + xp_total : int
+    + level : int
+    + theta : float
+    + next_task : str
+  }
+  interface Store <<Protocol>> {
+    + get_user(user_id)
+    + save_user(user_id, xp, theta)
+    + get_task(task_id) : float
+    + save_task(task_id, d)
+    + top(n)
+  }
+  class MemoryStore
+  class RedisStore {
+    - r : redis.Redis
+  }
+  class GamificationAPI <<FastAPI>> {
+    + POST /events/submission
+    + GET /leaderboard
+    + GET /health
+  }
+}
+MetricsModule ..> UserPeriodStats : использует
+ProgressionModule ..> Profile : изменяет
+Store <|.. MemoryStore
+Store <|.. RedisStore
+GamificationAPI o--> "1" Store
+GamificationAPI ..> SubmissionEvent : принимает
+GamificationAPI ..> SubmissionResult : возвращает
+GamificationAPI ..> AdaptiveModule
+GamificationAPI ..> ProgressionModule
+@enduml
