@@ -1,11 +1,20 @@
 services:
   redis:
     image: redis:7.0
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # AOF: опыт и журнал событий переживают перезапуск Redis (данные эксперимента терять нельзя).
+    # Нагрузочный тест лекции 8 снимался без персистентности: для сравнения запускайте
+    # redis-server --appendonly no
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes: ["redis-data:/data"]
     ports: ["6379:6379"]
   gamification:
     build: .
     environment:
       REDIS_URL: redis://redis:6379/0
+      NIRM_EXPERIMENT: ${NIRM_EXPERIMENT:-0}   # 1: условия К / СГ / АГ по хешу id
+      TEACHER_TOKEN: ${TEACHER_TOKEN:-}        # если задан, раздел «Группа» требует токен
     ports: ["8000:8000"]
     depends_on: [redis]
+
+volumes:
+  redis-data:

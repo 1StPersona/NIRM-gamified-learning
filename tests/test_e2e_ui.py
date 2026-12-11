@@ -66,7 +66,7 @@ def test_student_solves_task_and_sees_progress(browser, base_url):
     # «Следующее задание» открывает рекомендованную задачу
     page.get_by_role("button", name="Следующее задание").click()
     expect(page.locator("#answer")).to_be_visible()
-    tid = page.url.rsplit("/", 1)[-1]
+    tid = page.url.rsplit("/", 1)[-1].split("?")[0]
     assert tid in catalog.CATALOG
 
     page.fill("#answer", "definitely wrong")
@@ -75,7 +75,7 @@ def test_student_solves_task_and_sees_progress(browser, base_url):
 
     page.fill("#answer", catalog.CATALOG[tid].answer)
     page.get_by_role("button", name="Проверить").click()
-    expect(page.locator("#t-out")).to_contain_text("Верно!")
+    expect(page.locator("#t-out")).to_contain_text("Верно")
     expect(page.locator("#t-out")).to_contain_text("Первый шаг")
     expect(page.locator("#head-sub")).to_contain_text("Решено 1 из 50")
 
@@ -113,11 +113,44 @@ def test_give_up_needs_inline_confirmation(browser, base_url):
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_phone_width_has_no_horizontal_scroll(browser, base_url, theme):
-    for route in ("#/tasks", "#/task/q48", "#/leaderboard", "#/progress"):
-        page, errors = open_page(browser, f"{base_url}/app/?user=e2e&theme={theme}{route}", width=390)
+    for route in ("#/tasks", "#/task/q48", "#/leaderboard", "#/progress", "#/group"):
+        page, errors = open_page(browser, f"{base_url}/app/?user=e2e&role=teacher&theme={theme}{route}", width=390)
         page.wait_for_selector("#view > *")
         page.wait_for_timeout(300)
         assert page.evaluate("document.documentElement.scrollWidth") <= 390, route
         assert page.evaluate("document.documentElement.dataset.theme") == theme
         assert not errors
         page.close()
+
+
+def test_control_condition_hides_game_layer(browser, base_url):
+    import httpx
+    httpx.put(f"{base_url}/api/teacher/students/ctrl/condition", json={"condition": "control"})
+    page, errors = open_page(browser, f"{base_url}/app/?user=ctrl")
+    pw.expect(page.locator("table.tbl tbody tr")).to_have_count(15)
+    assert page.locator("thead th", has_text="Опыт").count() == 0
+    assert page.locator("thead th", has_text="Шанс").count() == 0
+    pw.expect(page.get_by_role("link", name="Рейтинг")).to_be_hidden()
+    pw.expect(page.locator("#head-meta")).to_be_hidden()
+    page.get_by_role("button", name="Следующее задание").click()
+    pw.expect(page).to_have_url(f"{base_url}/app/?user=ctrl#/task/q00?src=recommended")
+    page.fill("#answer", "14")
+    page.get_by_role("button", name="Проверить").click()
+    pw.expect(page.locator("#t-out")).to_contain_text("Верно")
+    assert "XP" not in page.locator("#t-out").inner_text()
+    assert not errors
+
+
+def test_teacher_sees_group_and_changes_condition(browser, base_url):
+    page, errors = open_page(browser, f"{base_url}/app/?user=teach&role=teacher#/group")
+    pw.expect(page.locator("#g-sum .card")).to_have_count(4)
+    row = page.locator("tr", has=page.locator('select[data-u="e2e"]'))
+    pw.expect(row).to_be_visible()
+    row.locator("select").select_option("static")
+    pw.expect(page.locator("#g-msg")).to_contain_text("условие СГ")
+    page.get_by_role("button", name="СГ", exact=True).click()
+    pw.expect(page.locator('select[data-u="e2e"]')).to_have_value("static")
+    # студент без роли преподавателя раздела не видит
+    p2, _ = open_page(browser, f"{base_url}/app/?user=e2e#/group")
+    pw.expect(p2.get_by_role("link", name="Группа")).to_be_hidden()
+    assert not errors

@@ -17,7 +17,13 @@
     recommended: null,
     lastList: "#/tasks",
     renderId: 0,
+    // роль задаёт портал (init); без портала: ?role=teacher. Токен нужен, только если задан TEACHER_TOKEN
+    role: qs.get("role") === "teacher" ? "teacher" : "student",
+    token: qs.get("token") || sessionStorage.getItem("nq.token") || "",
   };
+  if (qs.get("token")) sessionStorage.setItem("nq.token", qs.get("token"));
+  const gamified = () => !S.profile || S.profile.gamified;
+  const adaptiveUi = () => !S.profile || S.profile.adaptive;
 
   // ---------- мост с порталом ----------
   function post(msg) { if (inFrame) window.parent.postMessage(msg, "*"); }
@@ -26,6 +32,9 @@
     if (e.source !== window.parent) return;
     if (m.type === "init" || m.type === "theme") {
       if (m.theme === "dark" || m.theme === "light") document.documentElement.dataset.theme = m.theme;
+    }
+    if (m.type === "init" && (m.role === "teacher" || m.role === "student") && m.role !== S.role) {
+      S.role = m.role; if (m.teacherToken) S.token = m.teacherToken; route();
     }
     if (m.type === "init" && m.user && /^[\w.@-]{1,64}$/u.test(m.user) && m.user !== S.user) {
       S.user = m.user; S.profile = null; route();
@@ -57,7 +66,9 @@
   };
 
   async function api(path, body) {
-    const opt = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+    const headers = body ? { "Content-Type": "application/json" } : {};
+    if (S.token && path.startsWith("/api/teacher")) headers["X-Teacher-Token"] = S.token;
+    const opt = body ? { method: body.method || "POST", headers, body: JSON.stringify(body.data || body) } : { headers };
     let r;
     try { r = await fetch(path, opt); } catch (e) { throw new Error("нет связи с сервером"); }
     if (!r.ok) {
@@ -130,9 +141,15 @@
     if (!p) return;
     const span = p.level_to - p.level_from, done = p.xp - p.level_from;
     const w = span > 0 ? Math.min(100, (done / span) * 100) : 100;
+    const intro = p.adaptive ? "Задачи «что выведет программа» с адаптивным подбором сложности" : "Задачи «что выведет программа» по возрастанию сложности";
+    if (!p.gamified) {   // условие К: без игрового слоя
+      $sub.textContent = p.solved ? `Решено ${p.solved} из ${p.total_tasks}` : intro;
+      $meta.hidden = true;
+      return;
+    }
     $sub.textContent = p.solved
       ? `Решено ${p.solved} из ${p.total_tasks} · ${p.rank ? `место ${p.rank} из ${p.users_total}` : "ещё нет в рейтинге"}${p.streak ? ` · серия ${p.streak} ${plural(p.streak, "день", "дня", "дней")}` : ""}`
-      : "Задачи «что выведет программа» с адаптивным подбором сложности";
+      : intro;
     $meta.hidden = false;
     $meta.innerHTML = `<span class="nq-lvl" title="Уровень">${p.level}</span>
       <div class="nq-bar" role="progressbar" aria-label="Опыт до следующего уровня" aria-valuemin="0" aria-valuemax="${span}" aria-valuenow="${done}"><span style="width:${w}%"></span></div>
@@ -143,7 +160,7 @@
     $next.disabled = true;
     try {
       const r = await api(`/api/recommend?user=${enc(S.user)}`);
-      go(`#/task/${r.task_id}`);
+      go(`#/task/${r.task_id}?src=${r.source}`);
     } catch (e) {
       $sub.textContent = "Не удалось подобрать задание: " + e.message;
     } finally { $next.disabled = false; }
@@ -202,15 +219,15 @@
         return;
       }
       $list.innerHTML = `<div class="nq-scroll"><table class="tbl">
-        <thead><tr><th class="nq-hide-sm">№</th><th>Задание</th><th class="nq-hide-sm" title="Вероятность решить с первой попытки по модели Эло">Шанс решить</th>
-          <th class="right">Опыт</th><th>Статус</th></tr></thead>
+        <thead><tr><th class="nq-hide-sm">№</th><th>Задание</th>${adaptiveUi() ? '<th class="nq-hide-sm" title="Вероятность решить с первой попытки по модели Эло">Шанс решить</th>' : ""}
+          ${gamified() ? '<th class="right">Опыт</th>' : ""}<th>Статус</th></tr></thead>
         <tbody>${data.items.map((r) => `<tr class="hover-row" data-id="${r.id}">
           <td class="mono muted nq-hide-sm">${r.id}</td>
           <td><a href="#/task/${r.id}" class="nq-title" style="color:inherit;text-decoration:none">${esc(r.title)}</a>
-            ${r.recommended ? ' <span class="chip chip-blue">Рекомендуем</span>' : ""}
+            ${r.recommended ? ` <span class="chip chip-blue">${adaptiveUi() ? "Рекомендуем" : "Следующее"}</span>` : ""}
             <div class="nq-sub">${esc(r.topic)}${r.attempts ? ` · попыток: ${r.attempts}` : ""}</div></td>
-          <td class="nq-hide-sm"><span class="nq-chance num"><span class="nq-bar"><span style="width:${r.p_success * 100}%"></span></span>${pct(r.p_success)}</span></td>
-          <td class="right num">${r.xp ? "+" + n(r.xp) : '<span class="muted2">—</span>'}</td>
+          ${adaptiveUi() ? `<td class="nq-hide-sm"><span class="nq-chance num"><span class="nq-bar"><span style="width:${r.p_success * 100}%"></span></span>${pct(r.p_success)}</span></td>` : ""}
+          ${gamified() ? `<td class="right num">${r.xp ? "+" + n(r.xp) : '<span class="muted2">—</span>'}</td>` : ""}
           <td>${statusChip(r.status)}</td></tr>`).join("")}</tbody></table></div>
         ${pager(page, data.size, data.total, (i) => here({ page: i }))}`;
       $list.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = (e) => { if (e.target.tagName !== "A") go(`#/task/${tr.dataset.id}`); });
@@ -243,11 +260,12 @@
     return code.split("\n").map((l) => `<span class="ln">${lineHtml(l) || " "}</span>`).join("");
   }
 
-  async function viewTask(id, rid) {
+  async function viewTask(id, rid, params) {
+    const src = ["recommended", "explore"].includes(params.get("src")) ? params.get("src") : "list";
     $view.innerHTML = loading("задание");
     let t;
     try { t = await api(`/api/tasks/${enc(id)}?user=${enc(S.user)}`); } catch (e) {
-      if (rid === S.renderId) errorBlock($view, "задание", e, () => viewTask(id, rid));
+      if (rid === S.renderId) errorBlock($view, "задание", e, () => viewTask(id, rid, params));
       return;
     }
     if (rid !== S.renderId) return;
@@ -271,15 +289,17 @@
         <aside class="nq-stack">
           <div class="card"><div class="card-h">О задаче</div>
             <dl class="nq-facts" id="t-facts" style="margin:0">
-              <dt>Шанс решить</dt><dd>${pct(t.p_success)}</dd>
-              <dt id="f-xp-l">Опыт за верный ответ</dt><dd id="f-xp">${t.xp ? "+" + n(t.xp) + " XP" : "—"}</dd>
+              ${adaptiveUi() ? `<dt>Шанс решить</dt><dd>${pct(t.p_success)}</dd>` : ""}
+              ${gamified() ? `<dt id="f-xp-l">Опыт за верный ответ</dt><dd id="f-xp">${t.xp ? "+" + n(t.xp) + " XP" : "—"}</dd>` : ""}
               <dt>Неверных попыток</dt><dd id="f-tries">${t.attempts}</dd>
-              <dt>Сложность (Эло)</dt><dd>${t.difficulty.toFixed(2)}</dd>
+              <dt>Тема</dt><dd>${esc(t.topic)}</dd>
+              ${adaptiveUi() ? `<dt>Сложность (Эло)</dt><dd>${t.difficulty.toFixed(2)}</dd>` : ""}
             </dl>
           </div>
           <div class="card muted" style="font-size:var(--fs-2);line-height:1.5">
-            Каждая лишняя попытка уменьшает опыт на 15 %. Серия дней подряд добавляет до +50 %.
-            «Показать ответ» закрывает задачу без опыта, а рейтинг учитывает её как нерешённую.
+            ${gamified() ? `Каждая лишняя попытка уменьшает опыт на 15 %. Серия дней подряд добавляет до +50 %.
+            «Показать ответ» закрывает задачу без опыта${adaptiveUi() ? ", а рейтинг навыка учитывает её как нерешённую" : ""}.`
+            : "Пробелы и вид кавычек в ответе не важны. «Показать ответ» закрывает задачу."}
           </div>
         </aside>
       </div>`;
@@ -297,7 +317,7 @@
       if (!$inp.value.trim()) return;
       $btn.disabled = true;
       try {
-        const r = await api(`/api/tasks/${enc(id)}/answer`, { user_id: S.user, answer: $inp.value });
+        const r = await api(`/api/tasks/${enc(id)}/answer`, { user_id: S.user, answer: $inp.value, source: src });
         post({ type: "unsaved", value: false });
         if (r.practice) {
           $out.innerHTML = `<div class="toast nq-result ${r.correct ? "success" : "error"}">${r.correct ? "Верно. Задача уже закрыта, опыт не начисляется." : "Неверно. Задача уже закрыта, правильный ответ ниже."}</div>`;
@@ -305,9 +325,9 @@
           solved(r.result, r.attempts);
         } else {
           document.getElementById("f-tries").textContent = r.attempts;
-          document.getElementById("f-xp").textContent = "+" + n(r.xp_next_try) + " XP";
+          if (gamified()) document.getElementById("f-xp").textContent = "+" + n(r.xp_next_try) + " XP";
           document.getElementById("t-status").innerHTML = statusChip("tried");
-          $out.innerHTML = `<div class="toast nq-result error nq-pop" role="status">Неверно, попытка ${r.attempts}. Верный ответ сейчас даст +${n(r.xp_next_try)} XP.</div>`;
+          $out.innerHTML = `<div class="toast nq-result error nq-pop" role="status">Неверно, попытка ${r.attempts}.${gamified() ? ` Верный ответ сейчас даст +${n(r.xp_next_try)} XP.` : " Попробуйте ещё раз."}</div>`;
           $inp.select();
         }
       } catch (err) {
@@ -317,17 +337,20 @@
 
     function solved(res, attempts) {
       document.getElementById("t-status").innerHTML = statusChip("solved");
-      document.getElementById("f-xp-l").textContent = "Получено опыта";
-      document.getElementById("f-xp").textContent = "+" + n(res.xp_gained) + " XP";
+      if (gamified()) {
+        document.getElementById("f-xp-l").textContent = "Получено опыта";
+        document.getElementById("f-xp").textContent = "+" + n(res.xp_gained) + " XP";
+      }
       const gb = document.getElementById("btn-giveup"); if (gb) gb.parentElement.remove();
       $form.querySelector("button").disabled = true; $inp.readOnly = true;
       const extras = [];
+      const nextHref = `#/task/${res.next_task}?src=recommended`;
       if (res.level_up) extras.push(`<span class="chip chip-blue">Новый уровень: ${res.level}</span>`);
       res.new_badges.forEach((b) => extras.push(`<span class="chip chip-green">Значок «${esc(b.title)}»</span>`));
       $out.innerHTML = `<div class="toast success nq-result nq-pop" role="status">
-        <b>Верно${attempts === 1 ? " с первой попытки" : ""}!</b> +${n(res.xp_gained)} XP, всего ${n(res.xp_total)} XP.
-        ${extras.length ? `<div class="row">${extras.join("")}</div>` : ""}
-        <div class="row"><a class="btn btn-primary btn-sm" href="#/task/${res.next_task}" style="text-decoration:none">Следующее задание ${ICON.next}</a>
+        <b>Верно${attempts === 1 ? " с первой попытки" : ""}!</b>${gamified() ? ` +${n(res.xp_gained)} XP, всего ${n(res.xp_total)} XP.` : ""}
+        ${extras.length && gamified() ? `<div class="row">${extras.join("")}</div>` : ""}
+        <div class="row"><a class="btn btn-primary btn-sm" href="${nextHref}" style="text-decoration:none">Следующее задание ${ICON.next}</a>
         <a class="btn btn-secondary btn-sm" href="${S.lastList}" style="text-decoration:none">К списку</a></div></div>`;
       loadProfile(true).catch(() => {});
     }
@@ -341,19 +364,19 @@
     if ($gu) $gu.onclick = () => {
       const $c = document.getElementById("t-confirm");
       $c.innerHTML = `<div class="wx-panel nq-confirm" style="margin-top:12px" role="group" aria-label="Подтверждение">
-        <p>Показать ответ? Опыт за задачу начислить уже не получится, рейтинг навыка учтёт её как нерешённую.</p>
+        <p>Показать ответ? ${gamified() ? "Опыт за задачу начислить уже не получится" : "Задача будет закрыта"}${adaptiveUi() ? ", рейтинг навыка учтёт её как нерешённую" : ""}.</p>
         <div class="row"><button class="btn btn-secondary btn-sm" type="button" data-no>Вернуться к решению</button>
         <button class="btn btn-danger btn-sm" type="button" data-yes>Показать ответ</button></div></div>`;
       $c.querySelector("[data-no]").onclick = () => { $c.innerHTML = ""; $gu.focus(); };
       $c.querySelector("[data-yes]").onclick = async (ev) => {
         ev.target.disabled = true;
         try {
-          const r = await api(`/api/tasks/${enc(id)}/give-up`, { user_id: S.user });
+          const r = await api(`/api/tasks/${enc(id)}/give-up`, { user_id: S.user, source: src });
           $c.innerHTML = ""; $gu.parentElement.remove();
           document.getElementById("t-status").innerHTML = statusChip("revealed");
-          document.getElementById("f-xp").textContent = "—";
+          if (gamified()) document.getElementById("f-xp").textContent = "—";
           showReveal(r.answer, "revealed");
-          $out.insertAdjacentHTML("beforeend", `<div class="row" style="margin-top:12px"><a class="btn btn-primary btn-sm" href="#/task/${r.result.next_task}" style="text-decoration:none">Следующее задание ${ICON.next}</a></div>`);
+          $out.insertAdjacentHTML("beforeend", `<div class="row" style="margin-top:12px"><a class="btn btn-primary btn-sm" href="#/task/${r.result.next_task}?src=recommended" style="text-decoration:none">Следующее задание ${ICON.next}</a></div>`);
           loadProfile(true).catch(() => {});
         } catch (err) {
           ev.target.disabled = false;
@@ -375,7 +398,8 @@
       $lb.innerHTML = loading("рейтинг");
       let data;
       try {
-        [data] = await Promise.all([api(`/api/leaderboard?page=${page}`), loadProfile(true)]);
+        await loadProfile(true);
+        data = await api(`/api/leaderboard?page=${page}&condition=${S.profile.condition}`);
       } catch (e) { if (rid === S.renderId) errorBlock($lb, "рейтинг", e, load); return; }
       if (rid !== S.renderId) return;
       const p = S.profile;
@@ -429,10 +453,10 @@
     const earned = p.badges.filter((b) => b.earned).length;
     $view.innerHTML = `
       <div class="nq-grid">
-        <div class="card"><div class="card-h">Уровень</div>
+        ${p.gamified ? `<div class="card"><div class="card-h">Уровень</div>
           <div class="row" style="align-items:baseline;gap:10px"><span class="nq-big">${p.level}</span><span class="muted num">${n(p.xp)} XP</span></div>
           <div class="nq-bar wide" style="margin:12px 0 8px"><span style="width:${span > 0 ? Math.min(100, done / span * 100) : 100}%"></span></div>
-          <div class="nq-sub">До ${p.level + 1}-го уровня ${n(p.level_to - p.xp)} XP</div></div>
+          <div class="nq-sub">До ${p.level + 1}-го уровня ${n(p.level_to - p.xp)} XP</div></div>` : ""}
         <div class="card"><div class="card-h">Задачи</div>
           <dl class="nq-facts" style="margin:0">
             <dt>Решено</dt><dd>${p.solved} из ${p.total_tasks}</dd>
@@ -440,14 +464,14 @@
             <dt>Ответ показан</dt><dd>${p.revealed}</dd>
             <dt>Серия дней</dt><dd>${p.streak}</dd>
           </dl></div>
-        <div class="card"><div class="card-h">Рейтинг навыка <span class="chip chip-gray" style="text-transform:none;letter-spacing:0">θ = ${p.theta.toFixed(2)}</span></div>
+        ${p.adaptive ? `<div class="card"><div class="card-h">Рейтинг навыка <span class="chip chip-gray" style="text-transform:none;letter-spacing:0">θ = ${p.theta.toFixed(2)}</span></div>
           ${spark(trend.items)}
-          <div class="nq-sub">Пунктир: стартовый уровень 0. Задания подбираются так, чтобы шанс решить был около 70 %.</div></div>
+          <div class="nq-sub">Пунктир: стартовый уровень 0. Задания подбираются так, чтобы шанс решить был около 70 %.</div></div>` : ""}
       </div>
-      <div class="card" style="margin-bottom:16px"><div class="card-h">Значки <span class="muted num" style="text-transform:none;letter-spacing:0">${earned} из ${p.badges.length}</span></div>
+      ${p.gamified ? `<div class="card" style="margin-bottom:16px"><div class="card-h">Значки <span class="muted num" style="text-transform:none;letter-spacing:0">${earned} из ${p.badges.length}</span></div>
         <div class="nq-badges">${p.badges.map((b) => `<div class="nq-badge${b.earned ? " earned" : ""}">
           <div class="nq-badge-ic" aria-hidden="true">${esc(b.mark)}</div>
-          <div><div class="nq-badge-t">${esc(b.title)}</div><div class="nq-badge-s">${b.earned ? "Получен" : esc(b.hint)}</div></div></div>`).join("")}</div></div>
+          <div><div class="nq-badge-t">${esc(b.title)}</div><div class="nq-badge-s">${b.earned ? "Получен" : esc(b.hint)}</div></div></div>`).join("")}</div></div>` : ""}
       <div class="card card-table"><div class="list-filters"><span class="card-h" style="border:0;margin:0;padding:0">История</span></div>
         <div id="hist"></div></div>`;
     const $h = document.getElementById("hist");
@@ -457,14 +481,113 @@
       return;
     }
     const dt = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-    $h.innerHTML = `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Когда</th><th>Задание</th><th>Итог</th><th class="nq-hide-sm right">Попыток</th><th class="right">Опыт</th></tr></thead>
+    $h.innerHTML = `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Когда</th><th>Задание</th><th>Итог</th><th class="nq-hide-sm right">Попыток</th>${p.gamified ? '<th class="right">Опыт</th>' : ""}</tr></thead>
       <tbody>${hist.items.map((r) => `<tr>
         <td class="muted num">${dt.format(new Date(r.ts))}</td>
         <td><a href="#/task/${r.task_id}" style="color:inherit;text-decoration:none">${esc(r.title)}</a> <span class="mono muted2">${r.task_id}</span></td>
         <td>${r.solved ? '<span class="chip chip-green">Решена</span>' : '<span class="chip chip-gray">Не решена</span>'}</td>
         <td class="nq-hide-sm right num">${r.attempts}</td>
-        <td class="right num">${r.xp ? "+" + n(r.xp) : '<span class="muted2">0</span>'}</td></tr>`).join("")}</tbody></table></div>
+        ${p.gamified ? `<td class="right num">${r.xp ? "+" + n(r.xp) : '<span class="muted2">0</span>'}</td>` : ""}</tr>`).join("")}</tbody></table></div>
       ${pager(page, hist.size, hist.total, (i) => hashWith("#/progress", { page: i }))}`;
+  }
+
+  // ---------- вкладка преподавателя «Группа» ----------
+  const COND = { control: "К", static: "СГ", adaptive: "АГ" };
+  const COND_NAME = { control: "без игрового слоя", static: "статическая геймификация", adaptive: "адаптивная геймификация" };
+
+  async function viewGroup(params, rid) {
+    const cond = params.get("condition") || "", q = params.get("q") || "";
+    const page = Math.max(1, +params.get("page") || 1);
+    const here = (over) => hashWith("#/group", { condition: cond, q, page, ...over });
+    const tok = S.token ? `?token=${enc(S.token)}` : "";
+    $view.innerHTML = `<div id="g-sum">${loading("сводку")}</div>
+      <div class="card card-table">
+        <div class="list-filters">
+          <label class="row" style="flex:1 1 200px;position:relative"><span class="nq-sr">Поиск студента</span>
+            <span class="muted2" style="position:absolute;left:10px;display:flex">${ICON.search}</span>
+            <input class="input" id="g-q" type="search" placeholder="Поиск студента" value="${esc(q)}" style="width:100%;padding-left:34px"></label>
+          <div class="filter-pills" role="group" aria-label="Условие">
+            ${[["", "Все"], ...Object.entries(COND)].map(([v, l]) =>
+              `<button type="button" class="filter-pill${cond === v ? " active" : ""}" aria-pressed="${cond === v}" data-c="${v}">${l}</button>`).join("")}
+          </div>
+          <a class="btn btn-secondary btn-sm" style="text-decoration:none" href="/api/teacher/export/students.csv${tok}" download>Студенты CSV</a>
+          <a class="btn btn-secondary btn-sm" style="text-decoration:none" href="/api/teacher/export/events.csv${tok}" download>События CSV</a>
+        </div>
+        <div id="g-list">${loading("студентов")}</div>
+      </div>`;
+    const $q = document.getElementById("g-q");
+    let t;
+    $q.oninput = () => { clearTimeout(t); t = setTimeout(() => go(here({ q: $q.value.trim(), page: 1 }), true), 300); };
+    $view.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => go(here({ condition: b.dataset.c, page: 1 })));
+
+    const $sum = document.getElementById("g-sum"), $list = document.getElementById("g-list");
+    const loadSummary = async () => {
+      $sum.innerHTML = loading("сводку");
+      let d;
+      try { d = await api("/api/teacher/summary"); } catch (e) { if (rid === S.renderId) errorBlock($sum, "сводку", e, loadSummary); return; }
+      if (rid !== S.renderId) return;
+      const f = (x, k = 2) => (x == null ? "—" : Number(x).toFixed(k).replace(".", ","));
+      const r3 = d.rq3.explore;
+      $sum.innerHTML = `<div class="nq-grid">${d.conditions.map((c) => `
+        <div class="card"><div class="card-h"><span>Условие ${c.label}</span></div>
+          <div class="nq-sub" style="margin:-6px 0 10px">${esc(COND_NAME[c.condition])}</div>
+          <div class="row" style="align-items:baseline;gap:8px"><span class="nq-big">${f(c.ei_mean)}</span><span class="muted">EI${c.ei_sd != null ? ` ± ${f(c.ei_sd)}` : ""}</span></div>
+          <dl class="nq-facts" style="margin:12px 0 0">
+            <dt>Студентов</dt><dd>${c.n}</dd>
+            <dt>Решено в среднем</dt><dd>${f(c.solved_mean, 1)}</dd>
+            <dt>Активных дней</dt><dd>${f(c.active_days_mean, 1)} из ${d.window_days}</dd>
+          </dl></div>`).join("")}
+        <div class="card"><div class="card-h">RQ3: прогноз Эло</div>
+          <dl class="nq-facts" style="margin:0">
+            <dt>Случайных задач в АГ</dt><dd>${r3.n}</dd>
+            <dt>AUC на них</dt><dd>${f(r3.auc)}</dd>
+            <dt>Log-loss</dt><dd>${f(r3.logloss)}</dd>
+          </dl>
+          <div class="nq-sub" style="margin-top:10px">Случайные задачи выбраны без учёта θ, поэтому оценка не смещена адаптивным подбором.</div></div>
+      </div>
+      <p class="nq-sub" style="margin:-4px 0 16px">EI за последние ${d.window_days} дней: 0,4 · активность + 0,4 · доля решённых + 0,2 · регулярность. Проверку гипотез (ANCOVA по претесту) делайте по выгрузке CSV.</p>`;
+    };
+    const loadList = async () => {
+      $list.innerHTML = loading("студентов");
+      let d;
+      try {
+        d = await api(`/api/teacher/students?page=${page}` + (cond ? `&condition=${cond}` : "") + (q ? `&q=${enc(q)}` : ""));
+      } catch (e) { if (rid === S.renderId) errorBlock($list, "студентов", e, loadList); return; }
+      if (rid !== S.renderId) return;
+      if (!d.items.length) {
+        $list.innerHTML = (cond || q)
+          ? emptyBlock("Студентов по этому поиску нет", "Измените запрос или сбросьте фильтры", '<a class="btn btn-secondary btn-sm" href="#/group" style="text-decoration:none">Сбросить фильтры</a>')
+          : emptyBlock("В группе пока никого", "Студенты появятся после первых решённых задач");
+        return;
+      }
+      const dt = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit" });
+      $list.innerHTML = `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Студент</th><th>Условие</th>
+          <th class="right" title="Индекс вовлечённости за последние 14 дней">EI</th><th class="right">Решено</th>
+          <th class="right nq-hide-sm">Активных дней</th><th class="nq-hide-sm">Был</th></tr></thead>
+        <tbody>${d.items.map((r) => `<tr>
+          <td>${esc(r.user_id)}</td>
+          <td><label class="nq-sr" for="c-${esc(r.user_id)}">Условие</label>
+            <select class="select" style="padding:4px 8px" id="c-${esc(r.user_id)}" data-u="${esc(r.user_id)}">
+            ${Object.entries(COND).map(([v, l]) => `<option value="${v}"${v === r.condition ? " selected" : ""}>${l}</option>`).join("")}</select></td>
+          <td class="right num">${r.ei.toFixed(2).replace(".", ",")}</td>
+          <td class="right num">${r.solved}</td>
+          <td class="right num nq-hide-sm">${r.active_days}</td>
+          <td class="muted num nq-hide-sm">${r.last_active ? dt.format(new Date(r.last_active)) : "—"}</td></tr>`).join("")}</tbody></table></div>
+        <div id="g-msg" style="padding:0 18px"></div>
+        ${pager(page, d.size, d.total, (i) => here({ page: i }))}`;
+      $list.querySelectorAll("select[data-u]").forEach((sel) => sel.onchange = async () => {
+        const msg = document.getElementById("g-msg");
+        sel.disabled = true;
+        try {
+          await api(`/api/teacher/students/${enc(sel.dataset.u)}/condition`, { method: "PUT", data: { condition: sel.value } });
+          msg.innerHTML = `<div class="toast success" style="margin:10px 0" role="status">${esc(sel.dataset.u)}: условие ${COND[sel.value]}. Сводка обновлена.</div>`;
+          loadSummary();
+        } catch (e) {
+          msg.innerHTML = `<div class="toast error" style="margin:10px 0" role="alert">Не удалось сменить условие: ${esc(e.message)}</div>`;
+        } finally { sel.disabled = false; }
+      });
+    };
+    await Promise.all([loadSummary(), loadList()]);
   }
 
   // ---------- маршрутизация ----------
@@ -481,9 +604,19 @@
     $next.classList.toggle("btn-primary", view !== "task");
     $next.classList.toggle("btn-secondary", view === "task");
     post({ type: "navigate", path: location.hash || "#/tasks" });
-    if (!S.profile) loadProfile().catch(() => {});
-    if (view === "task" && id) return viewTask(id, rid);
-    if (view === "leaderboard") return viewLeaderboard(params, rid);
+    document.querySelector('[data-tab="group"]').hidden = S.role !== "teacher";
+    if (!S.profile) {
+      $view.innerHTML = loading("профиль");
+      try { await loadProfile(); } catch (e) {
+        if (rid === S.renderId) errorBlock($view, "профиль", e, route);
+        return;
+      }
+      if (rid !== S.renderId) return;
+    }
+    document.querySelector('[data-tab="leaderboard"]').hidden = !S.profile.gamified;
+    if (view === "group" && S.role === "teacher") return viewGroup(params, rid);
+    if (view === "task" && id) return viewTask(id, rid, params);
+    if (view === "leaderboard" && S.profile.gamified) return viewLeaderboard(params, rid);
     if (view === "progress") return viewProgress(params, rid);
     return viewTasks(params, rid);
   }

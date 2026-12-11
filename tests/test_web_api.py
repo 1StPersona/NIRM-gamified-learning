@@ -18,6 +18,7 @@ T0 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
 def c():
     app.state.store = MemoryStore()
     app.state.clock = lambda: T0
+    app.state.explore_rate = 0.0
     yield TestClient(app)
     app.state.clock = lambda: datetime.now(timezone.utc)
 

@@ -28,6 +28,7 @@ class UserState:
     revealed: set[str] = field(default_factory=set)   # ответ показан после «Сдаться»
     badges: set[str] = field(default_factory=set)
     tries: dict[str, int] = field(default_factory=dict)  # неверные попытки по нерешённым задачам
+    condition: str | None = None   # условие эксперимента, если уже закреплено
 
 
 @dataclass
@@ -44,6 +45,7 @@ class Change:
     last_day: str | None = None
     new_badges: set[str] = field(default_factory=set)
     entry: dict | None = None
+    condition: str | None = None    # условие эксперимента: свой рейтинг внутри условия
 
 
 class Store(Protocol):
@@ -54,9 +56,11 @@ class Store(Protocol):
     async def set_tries(self, user_id: str, task_id: str, n: int) -> None: ...
     async def get_task(self, task_id: str) -> float: ...
     async def all_tasks(self) -> dict[str, float]: ...
-    async def top(self, n: int, offset: int = 0) -> list[tuple[str, int]]: ...
-    async def users_total(self) -> int: ...
-    async def rank(self, user_id: str) -> int | None: ...
+    async def top(self, n: int, offset: int = 0, condition: str | None = None) -> list[tuple[str, int]]: ...
+    async def users_total(self, condition: str | None = None) -> int: ...
+    async def rank(self, user_id: str, condition: str | None = None) -> int | None: ...
+    async def get_condition(self, user_id: str) -> str | None: ...
+    async def set_condition(self, user_id: str, condition: str) -> None: ...
     async def history(self, user_id: str, offset: int, limit: int) -> tuple[int, list[dict]]: ...
 
 
@@ -65,6 +69,7 @@ class MemoryStore:
         self.users: dict[str, UserState] = {}
         self.tasks = dict(INITIAL_DIFFICULTY)
         self.hist: dict[str, list[dict]] = {}
+        self.conditions: dict[str, str] = {}
 
     async def get_user(self, user_id):
         s = self.users.get(user_id)
@@ -73,7 +78,8 @@ class MemoryStore:
     async def get_state(self, user_id):
         s = self.users.get(user_id) or UserState()
         return UserState(s.xp, s.theta, s.first_try, s.streak, s.last_day,
-                         set(s.solved), set(s.revealed), set(s.badges), dict(s.tries))
+                         set(s.solved), set(s.revealed), set(s.badges), dict(s.tries),
+                         self.conditions.get(user_id))
 
     async def snapshot(self, user_id, task_id=None):
         return await self.get_state(user_id), dict(self.tasks)
@@ -109,18 +115,26 @@ class MemoryStore:
     async def all_tasks(self):
         return dict(self.tasks)
 
-    def _ordered(self):
+    def _ordered(self, condition=None):
         # по опыту, при равенстве по имени: порядок детерминирован
-        return sorted(((u, s.xp) for u, s in self.users.items()), key=lambda x: (-x[1], x[0]))
+        rows = ((u, s.xp) for u, s in self.users.items()
+                if condition is None or self.conditions.get(u) == condition)
+        return sorted(rows, key=lambda x: (-x[1], x[0]))
 
-    async def top(self, n, offset=0):
-        return self._ordered()[offset:offset + n]
+    async def top(self, n, offset=0, condition=None):
+        return self._ordered(condition)[offset:offset + n]
 
-    async def users_total(self):
-        return len(self.users)
+    async def users_total(self, condition=None):
+        return len(self._ordered(condition))
 
-    async def rank(self, user_id):
-        for i, (u, _) in enumerate(self._ordered(), 1):
+    async def get_condition(self, user_id):
+        return self.conditions.get(user_id)
+
+    async def set_condition(self, user_id, condition):
+        self.conditions[user_id] = condition
+
+    async def rank(self, user_id, condition=None):
+        for i, (u, _) in enumerate(self._ordered(condition), 1):
             if u == user_id:
                 return i
         return None
@@ -157,6 +171,7 @@ class RedisStore:
         p.smembers(f"revealed:{user_id}")
         p.smembers(f"badges:{user_id}")
         p.hgetall(f"tries:{user_id}")
+        p.hget("conditions", user_id)
 
     async def get_state(self, user_id):
         async with self.r.pipeline(transaction=False) as p:
@@ -182,12 +197,12 @@ class RedisStore:
         return self._state(*res), tasks
 
     @staticmethod
-    def _state(h, solved, revealed, badges, tries):
+    def _state(h, solved, revealed, badges, tries, condition):
         return UserState(
             xp=int(h.get("xp", 0)), theta=float(h.get("theta", 0.0)),
             first_try=int(h.get("first_try", 0)), streak=int(h.get("streak", 0)),
             last_day=h.get("last_day") or None, solved=set(solved), revealed=set(revealed),
-            badges=set(badges), tries={k: int(v) for k, v in tries.items()},
+            badges=set(badges), tries={k: int(v) for k, v in tries.items()}, condition=condition,
         )
 
     async def apply(self, user_id, ch):
@@ -197,6 +212,8 @@ class RedisStore:
             p.hincrby(key, "xp", ch.xp_delta)
             p.hincrbyfloat(key, "theta", ch.theta_delta)
             p.zincrby("leaderboard", ch.xp_delta, user_id)
+            if ch.condition:
+                p.zincrby(f"leaderboard:{ch.condition}", ch.xp_delta, user_id)
             if ch.task_id:
                 p.hincrbyfloat("tasks", ch.task_id, ch.d_delta)
             if ch.solved_task:
@@ -232,18 +249,37 @@ class RedisStore:
             self._tasks_cache = (time.monotonic(), cached)
         return dict(cached)
 
-    async def top(self, n, offset=0):
+    @staticmethod
+    def _lb(condition):
+        return f"leaderboard:{condition}" if condition else "leaderboard"
+
+    async def top(self, n, offset=0, condition=None):
         if n <= 0:
             return []
-        rows = await self.r.zrevrange("leaderboard", offset, offset + n - 1, withscores=True)
+        rows = await self.r.zrevrange(self._lb(condition), offset, offset + n - 1, withscores=True)
         return [(u, int(s)) for u, s in rows]
 
-    async def users_total(self):
-        return await self.r.zcard("leaderboard")
+    async def users_total(self, condition=None):
+        return await self.r.zcard(self._lb(condition))
 
-    async def rank(self, user_id):
-        r = await self.r.zrevrank("leaderboard", user_id)
+    async def rank(self, user_id, condition=None):
+        r = await self.r.zrevrank(self._lb(condition), user_id)
         return None if r is None else r + 1
+
+    async def get_condition(self, user_id):
+        return await self.r.hget("conditions", user_id)
+
+    async def set_condition(self, user_id, condition):
+        """Перенос студента в другое условие вместе с его строкой рейтинга."""
+        old = await self.r.hget("conditions", user_id)
+        xp = await self.r.zscore("leaderboard", user_id)
+        async with self.r.pipeline(transaction=True) as p:
+            p.hset("conditions", user_id, condition)
+            if old and old != condition:
+                p.zrem(f"leaderboard:{old}", user_id)
+            if xp is not None:
+                p.zadd(f"leaderboard:{condition}", {user_id: xp})
+            await p.execute()
 
     async def history(self, user_id, offset, limit):
         key = f"hist:{user_id}"

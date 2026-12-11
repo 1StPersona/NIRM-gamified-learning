@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import random
 import zlib
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -42,6 +43,21 @@ BADGES_META: dict[str, dict[str, str]] = {
 }
 
 
+# Условия эксперимента (лекция 7): К — без игрового слоя, СГ — статическая геймификация
+# (фиксированный опыт, линейный порядок задач), АГ — адаптивная (Эло, p* = 0.7).
+CONDITIONS: dict[str, str] = {"control": "К", "static": "СГ", "adaptive": "АГ"}
+Condition = Literal["control", "static", "adaptive"]
+# Доля случайных задач в АГ: на них прогноз Эло не зависит от выбора задачи, это нужно для RQ3.
+EXPLORE_RATE = float(os.getenv("NIRM_EXPLORE", "0.1"))
+
+
+def default_condition(user_id: str) -> str:
+    """Без эксперимента у всех АГ. С NIRM_EXPERIMENT=1 условие задаётся хешем id (≈ поровну)."""
+    if os.getenv("NIRM_EXPERIMENT") == "1":
+        return list(CONDITIONS)[zlib.crc32(user_id.encode()) % 3]
+    return "adaptive"
+
+
 def make_store() -> Store:
     url = os.getenv("REDIS_URL")
     return RedisStore(url) if url else MemoryStore()
@@ -58,6 +74,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="gamification-service", lifespan=lifespan)
 app.state.store = make_store()
 app.state.clock = lambda: datetime.now(timezone.utc)
+app.state.rng = random.Random()
+app.state.explore_rate = EXPLORE_RATE
 
 # Последовательная обработка событий одного студента внутри процесса: защищает
 # проверку «задача уже решена» и серию дней от гонки двух одновременных запросов.
@@ -94,13 +112,18 @@ class SubmissionResult(BaseModel):
     new_badges: list[BadgeOut] = []
 
 
+Source = Literal["list", "recommended", "explore"]
+
+
 class AnswerIn(BaseModel):
     user_id: str = Field(pattern=USER_ID)
     answer: str = Field(max_length=2000)
+    source: Source = "list"   # откуда студент открыл задачу: для анализа RQ3
 
 
 class UserIn(BaseModel):
     user_id: str = Field(pattern=USER_ID)
+    source: Literal["list", "recommended", "explore"] = "list"
 
 
 class AnswerResult(BaseModel):
@@ -122,6 +145,15 @@ def _xp_difficulty(d: float) -> float:
     return max(0.5, 1.0 + d / 2)
 
 
+def _task_xp_d(cond: str, task_id: str, current: float) -> float:
+    """В СГ опыт за задачу фиксирован (исходная сложность), в АГ следует оценке Эло."""
+    return _xp_difficulty(catalog.INITIAL_DIFFICULTY[task_id] if cond != "adaptive" else current)
+
+
+async def _condition(store: Store, user_id: str) -> str:
+    return await store.get_condition(user_id) or default_condition(user_id)
+
+
 def _streak_after(state: UserState, today: date) -> int:
     if state.last_day == today.isoformat():
         return max(state.streak, 1)
@@ -137,24 +169,33 @@ def _current_streak(state: UserState, today: date) -> int:
     return 0
 
 
-def _pick(tasks: dict[str, float], theta: float, closed: set[str]) -> str:
+def _pick(tasks: dict[str, float], theta: float, closed: set[str], cond: str = "adaptive",
+          explore: bool = False) -> str:
     open_tasks = {t: d for t, d in tasks.items() if t not in closed} or tasks
+    if cond != "adaptive":
+        return min(open_tasks)            # К и СГ: линейный порядок по возрастанию сложности
+    if explore:
+        return app.state.rng.choice(sorted(open_tasks))
     return adaptive.select_task(theta, open_tasks)
 
 
-async def _next_task(store: Store, theta: float, closed: set[str]) -> str:
-    return _pick(await store.all_tasks(), theta, closed)
+async def _next_task(store: Store, theta: float, closed: set[str], cond: str = "adaptive") -> str:
+    return _pick(await store.all_tasks(), theta, closed, cond)
 
 
 async def process(
     store: Store, user_id: str, task_id: str, solved: bool, attempts: int,
-    *, now: datetime, reveal: bool = False,
+    *, now: datetime, reveal: bool = False, source: str = "event",
 ) -> SubmissionResult:
     """Одно событие «решение проверено»: Эло, серия дней, опыт, значки, история."""
     if task_id not in catalog.CATALOG:
         raise HTTPException(404, f"Задача {task_id} не найдена")
     state, tasks = await store.snapshot(user_id, task_id)   # одно чтение, одна запись на событие
+    cond = state.condition or default_condition(user_id)
+    if state.condition is None:
+        await store.set_condition(user_id, cond)   # условие закрепляется при первом событии
     d = tasks[task_id]
+    p_pred = adaptive.p_success(state.theta, d)
     theta, d_new = adaptive.elo_update(state.theta, d, solved)
     today = now.date()
     streak = _streak_after(state, today)
@@ -165,23 +206,24 @@ async def process(
         others = len(state.solved - {task_id})
         prof = progression.Profile(xp=state.xp, solved=others, streak_days=streak,
                                    first_try_solved=state.first_try, badges=set(state.badges))
-        gained, new_badges = progression.apply_solution(prof, _xp_difficulty(d), attempts)
+        gained, new_badges = progression.apply_solution(prof, _task_xp_d(cond, task_id, d), attempts)
 
     t = catalog.CATALOG[task_id]
     entry = {"ts": now.isoformat(timespec="seconds"), "task_id": task_id, "title": t.title,
-             "solved": solved, "attempts": attempts, "xp": gained, "theta": round(theta, 4)}
+             "solved": solved, "attempts": attempts, "xp": gained, "theta": round(theta, 4),
+             "p": round(p_pred, 4), "cond": cond, "source": source}
     xp, theta_stored = await store.apply(user_id, Change(
         xp_delta=gained, theta_delta=theta - state.theta, task_id=task_id, d_delta=d_new - d,
         solved_task=task_id if solved else None, revealed_task=task_id if reveal else None,
         first_try=solved and attempts == 1, streak=streak, last_day=today.isoformat(),
-        new_badges=new_badges, entry=entry,
+        new_badges=new_badges, entry=entry, condition=cond,
     ))
     closed = state.solved | state.revealed | {task_id}
     tasks[task_id] = d_new
     level = progression.level_for_xp(xp)
     return SubmissionResult(
         xp_gained=gained, xp_total=xp, level=level, level_up=level > level_before,
-        theta=round(theta_stored, 4), next_task=_pick(tasks, theta_stored, closed),
+        theta=round(theta_stored, 4), next_task=_pick(tasks, theta_stored, closed, cond),
         new_badges=[_badge(b) for b in sorted(new_badges)],
     )
 
@@ -239,10 +281,11 @@ async def list_tasks(
 ) -> dict:
     store = _store()
     s = await store.get_state(user)
+    cond = await _condition(store, user)
     diffs = await store.all_tasks()
     streak = _current_streak(s, _now().date())
     closed = s.solved | s.revealed
-    recommended = await _next_task(store, s.theta, closed) if len(closed) < len(diffs) else None
+    recommended = _pick(diffs, s.theta, closed, cond) if len(closed) < len(diffs) else None
     needle = (q or "").strip().casefold()
     rows = []
     for tid, t in catalog.CATALOG.items():
@@ -260,13 +303,13 @@ async def list_tasks(
             "id": tid, "title": t.title, "topic": t.topic, "status": st,
             "attempts": s.tries.get(tid, 0),
             "p_success": round(adaptive.p_success(s.theta, d), 3),
-            "xp": progression.xp_for_solution(_xp_difficulty(d), s.tries.get(tid, 0) + 1, streak)
+            "xp": progression.xp_for_solution(_task_xp_d(cond, tid, d), s.tries.get(tid, 0) + 1, streak)
             if st in ("new", "tried") else 0,
             "recommended": tid == recommended,
         })
     off, lim = _page(page, size)
     return {"items": rows[off:off + lim], "total": len(rows), "page": page, "size": size,
-            "topics": catalog.TOPICS, "recommended": recommended}
+            "topics": catalog.TOPICS, "recommended": recommended, "condition": cond}
 
 
 @app.get("/api/tasks/{task_id}")
@@ -279,12 +322,14 @@ async def get_task(task_id: str, user: str = Query(pattern=USER_ID)) -> dict:
     d = await store.get_task(task_id)
     st = _task_status(task_id, s)
     tries = s.tries.get(task_id, 0)
+    cond = await _condition(store, user)
     out = {
         "id": t.id, "title": t.title, "topic": t.topic, "question": catalog.QUESTION, "code": t.code,
         "status": st, "attempts": tries, "difficulty": round(d, 3),
         "p_success": round(adaptive.p_success(s.theta, d), 3),
-        "xp": progression.xp_for_solution(_xp_difficulty(d), tries + 1, _current_streak(s, _now().date()))
+        "xp": progression.xp_for_solution(_task_xp_d(cond, task_id, d), tries + 1, _current_streak(s, _now().date()))
         if st in ("new", "tried") else 0,
+        "condition": cond,
     }
     if st in ("solved", "revealed"):
         out["answer"] = t.answer
@@ -303,11 +348,12 @@ async def answer(task_id: str, body: AnswerIn) -> AnswerResult:
             return AnswerResult(correct=correct, attempts=0, practice=True)
         attempts = s.tries.get(task_id, 0) + 1
         if correct:
-            res = await process(store, body.user_id, task_id, True, attempts, now=_now())
+            res = await process(store, body.user_id, task_id, True, attempts, now=_now(), source=body.source)
             return AnswerResult(correct=True, attempts=attempts, result=res)
         await store.set_tries(body.user_id, task_id, attempts)
         d = await store.get_task(task_id)
-        nxt = progression.xp_for_solution(_xp_difficulty(d), attempts + 1, _current_streak(s, _now().date()))
+        cond = await _condition(store, body.user_id)
+        nxt = progression.xp_for_solution(_task_xp_d(cond, task_id, d), attempts + 1, _current_streak(s, _now().date()))
         return AnswerResult(correct=False, attempts=attempts, xp_next_try=nxt)
 
 
@@ -322,7 +368,8 @@ async def give_up(task_id: str, body: UserIn) -> dict:
         if task_id in s.solved or task_id in s.revealed:
             raise HTTPException(409, "Задача уже закрыта")
         attempts = s.tries.get(task_id, 0) + 1
-        res = await process(store, body.user_id, task_id, False, attempts, now=_now(), reveal=True)
+        res = await process(store, body.user_id, task_id, False, attempts, now=_now(), reveal=True,
+                            source=body.source)
     return {"answer": catalog.CATALOG[task_id].answer, "result": res.model_dump()}
 
 
@@ -330,14 +377,18 @@ async def give_up(task_id: str, body: UserIn) -> dict:
 async def profile(user_id: str = PathParam(pattern=USER_ID)) -> dict:
     store = _store()
     s = await store.get_state(user_id)
+    cond = await _condition(store, user_id)
     level = progression.level_for_xp(s.xp)
     return {
-        "user_id": user_id, "xp": s.xp, "level": level,
+        "user_id": user_id, "condition": cond, "condition_label": CONDITIONS[cond],
+        "gamified": cond != "control", "adaptive": cond == "adaptive",
+        "xp": s.xp, "level": level,
         "level_from": progression.xp_to_reach(level), "level_to": progression.xp_to_reach(level + 1),
         "theta": round(s.theta, 4), "solved": len(s.solved), "revealed": len(s.revealed),
         "total_tasks": len(catalog.CATALOG), "first_try": s.first_try,
         "streak": _current_streak(s, _now().date()),
-        "rank": await store.rank(user_id), "users_total": await store.users_total(),
+        # рейтинг внутри своего условия: группы эксперимента не видят друг друга
+        "rank": await store.rank(user_id, cond), "users_total": await store.users_total(cond),
         "badges": [{**_badge(b).model_dump(), "earned": b in s.badges} for b in BADGES_META],
     }
 
@@ -354,22 +405,31 @@ async def history(
 @app.get("/api/leaderboard")
 async def leaderboard_page(
     page: int = Query(1, ge=1, le=1000), size: int = Query(PAGE_SIZE, ge=1, le=50),
+    condition: Condition | None = None,
 ) -> dict:
     store = _store()
     off, lim = _page(page, size)
-    rows = await store.top(lim, off)
+    rows = await store.top(lim, off, condition)
     return {
         "items": [{"rank": off + i + 1, "user_id": u, "xp": x, "level": progression.level_for_xp(max(x, 0))}
                   for i, (u, x) in enumerate(rows)],
-        "total": await store.users_total(), "page": page, "size": size,
+        "total": await store.users_total(condition), "page": page, "size": size,
     }
 
 
 @app.get("/api/recommend")
 async def recommend(user: str = Query(pattern=USER_ID)) -> dict:
-    s = await _store().get_state(user)
-    return {"task_id": await _next_task(_store(), s.theta, s.solved | s.revealed)}
+    store = _store()
+    s = await store.get_state(user)
+    cond = await _condition(store, user)
+    explore = cond == "adaptive" and app.state.rng.random() < app.state.explore_rate
+    tid = _pick(await store.all_tasks(), s.theta, s.solved | s.revealed, cond, explore)
+    return {"task_id": tid, "source": "explore" if explore else "recommended"}
 
+
+from .teacher import router as teacher_router  # noqa: E402  (нужны функции выше)
+
+app.include_router(teacher_router)
 
 # ---------- статика ----------
 
