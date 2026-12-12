@@ -1,0 +1,45 @@
+mechanic,environment,rating,justification
+M1 Points and scores,Desktop-3D / WebVR,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M1 Points and scores,Mobile VR / 360°,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M1 Points and scores,HMD-stationary,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M1 Points and scores,Room-scale + haptics,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M2 Badges and achievements,Desktop-3D / WebVR,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M2 Badges and achievements,Mobile VR / 360°,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M2 Badges and achievements,HMD-stationary,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M2 Badges and achievements,Room-scale + haptics,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M3 Levels and progression,Desktop-3D / WebVR,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M3 Levels and progression,Mobile VR / 360°,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M3 Levels and progression,HMD-stationary,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M3 Levels and progression,Room-scale + haptics,+,Implementable fully; supported by reviewed literature (Regularity 1)
+M4 Progress visualisation,Desktop-3D / WebVR,+,Implementable fully; supported by reviewed literature
+M4 Progress visualisation,Mobile VR / 360°,±,3DoF and gaze-only input limit in-scene progress displays; needs simplified HUD [7]
+M4 Progress visualisation,HMD-stationary,+,Implementable fully; supported by reviewed literature
+M4 Progress visualisation,Room-scale + haptics,+,Implementable fully; supported by reviewed literature
+M5 Rewards and virtual items,Desktop-3D / WebVR,+,Implementable fully; supported by reviewed literature
+M5 Rewards and virtual items,Mobile VR / 360°,±,Limited interaction makes collecting/using virtual items cumbersome [7]
+M5 Rewards and virtual items,HMD-stationary,+,Implementable fully; supported by reviewed literature
+M5 Rewards and virtual items,Room-scale + haptics,+,Implementable fully; supported by reviewed literature
+M6 Leaderboards and competition,Desktop-3D / WebVR,+,Implementable fully; supported by reviewed literature (Regularity 3)
+M6 Leaderboards and competition,Mobile VR / 360°,+,Implementable fully; supported by reviewed literature (Regularity 3)
+M6 Leaderboards and competition,HMD-stationary,+,Implementable fully; supported by reviewed literature (Regularity 3)
+M6 Leaderboards and competition,Room-scale + haptics,±,Strong affective experience; external competition may conflict with flow and raise physical-safety risk (Regularity 3)
+M7 Cooperation and social interaction,Desktop-3D / WebVR,±,Low social presence without embodiment; cooperation limited to chat/voice (Regularity 2) [6]
+M7 Cooperation and social interaction,Mobile VR / 360°,±,"Mostly single-user, passive 360° content; little shared space (Regularity 2) [6,7]"
+M7 Cooperation and social interaction,HMD-stationary,+,Implementable fully; supported by reviewed literature (Regularity 2)
+M7 Cooperation and social interaction,Room-scale + haptics,+,Implementable fully; supported by reviewed literature (Regularity 2)
+M8 Narrative and storytelling,Desktop-3D / WebVR,±,Lower sensory engagement weakens narrative immersion (Regularity 4)
+M8 Narrative and storytelling,Mobile VR / 360°,+,Implementable fully; supported by reviewed literature (Regularity 4)
+M8 Narrative and storytelling,HMD-stationary,+,Implementable fully; supported by reviewed literature (Regularity 4)
+M8 Narrative and storytelling,Room-scale + haptics,+,Implementable fully; supported by reviewed literature (Regularity 4)
+M9 Avatars and customisation,Desktop-3D / WebVR,±,Avatar has weak embodiment on a monitor (Regularity 2)
+M9 Avatars and customisation,Mobile VR / 360°,±,No body tracking; avatar rarely visible (Regularity 2)
+M9 Avatars and customisation,HMD-stationary,+,Implementable fully; supported by reviewed literature (Regularity 2)
+M9 Avatars and customisation,Room-scale + haptics,+,Implementable fully; supported by reviewed literature (Regularity 2)
+M10 Real-time feedback and hints,Desktop-3D / WebVR,+,Implementable fully; supported by reviewed literature (Regularity 5)
+M10 Real-time feedback and hints,Mobile VR / 360°,±,Limited input makes rich real-time feedback harder (Regularity 5)
+M10 Real-time feedback and hints,HMD-stationary,+,Implementable fully; supported by reviewed literature (Regularity 5)
+M10 Real-time feedback and hints,Room-scale + haptics,+,Implementable fully; supported by reviewed literature (Regularity 5)
+M11 Exploration tasks and quests,Desktop-3D / WebVR,±,Exploration constrained by mouse/keyboard navigation and low presence
+M11 Exploration tasks and quests,Mobile VR / 360°,±,Fixed viewpoint of 360° video restricts free exploration [7]
+M11 Exploration tasks and quests,HMD-stationary,+,Implementable fully; supported by reviewed literature
+M11 Exploration tasks and quests,Room-scale + haptics,+,Implementable fully; supported by reviewed literature
