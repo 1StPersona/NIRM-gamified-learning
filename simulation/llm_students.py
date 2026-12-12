@@ -500,7 +500,7 @@ def run_cohort(a, ans: Answerer, tasks: dict[str, catalog.Task], out: Path) -> N
             paired.append({"compare": f"{other} - linear", "metric": m, "n": len(d),
                            "mean_diff": round(sum(d) / len(d), 4),
                            "better": sum(x > 0 for x in d), "worse": sum(x < 0 for x in d),
-                           "p_sign_test": round(sign_test(d), 5)})
+                           "p_sign_test": float(f"{sign_test(d):.2g}")})
     with (out / "llm_students_paired.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(paired[0]))
         w.writeheader()

@@ -7,10 +7,6 @@
   "attempts": 30,
   "memory": 6,
   "seed": 42,
-  "new_api_calls": 4650,
-  "usage": {
-    "input": 2570195,
-    "output": 551287
-  },
-  "note": "прогон 2026-12-12 на компьютере Danila; метрики пересчитаны --offline по журналу"
+  "new_api_calls": 0,
+  "usage": {}
 }
