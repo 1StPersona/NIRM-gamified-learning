@@ -16,12 +16,24 @@
 </script>
 </head>
 <body>
-<main class="pane">
-  <div id="login" hidden></div>
-  <div id="shell">
+<div id="login" hidden></div>
+<div id="shell" class="nq-app">
+  <aside class="nq-side" aria-label="Навигация">
+    <a class="nq-brand" href="#/home"><span class="nq-brand-ic" aria-hidden="true">Q</span><span>Квесты</span></a>
+    <nav class="nq-nav-list" aria-label="Разделы">
+      <a class="nq-nav" href="#/home" data-tab="home"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg><span>Главная</span></a>
+      <a class="nq-nav" href="#/tasks" data-tab="tasks"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span>Задания</span></a>
+      <a class="nq-nav" href="#/leaderboard" data-tab="leaderboard"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21V11M12 21V5M16 21v-7"/><path d="M4 21h16"/></svg><span>Рейтинг</span></a>
+      <a class="nq-nav" href="#/cabinet" data-tab="cabinet"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span>Личный кабинет</span></a>
+      <a class="nq-nav" href="#/group" data-tab="group" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 15c1.6.7 2.6 2.4 3 5"/></svg><span>Группа</span></a>
+      <a class="nq-nav" href="#/admin" data-tab="admin" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h11a3 3 0 0 1 3 3v12H7a3 3 0 0 1-3-3z"/><path d="M18 8h2v12M8 9h6M8 13h6"/></svg><span>Курсы</span></a>
+    </nav>
+    <div class="nq-side-user" id="side-user"></div>
+  </aside>
+  <main class="pane nq-main">
   <header class="page-h">
     <div>
-      <h1 class="page-title">Квесты по Python</h1>
+      <h1 class="page-title" id="head-title">Главная</h1>
       <p class="page-sub" id="head-sub">Задачи «что выведет программа» с адаптивным подбором сложности</p>
       <div class="nq-head-meta" id="head-meta" hidden></div>
     </div>
@@ -31,6 +43,7 @@
   </header>
 
   <nav class="hr-tabs" aria-label="Разделы">
+    <a class="hr-tab" href="#/home" data-tab="home">Главная</a>
     <a class="hr-tab" href="#/tasks" data-tab="tasks">Задания</a>
     <a class="hr-tab" href="#/leaderboard" data-tab="leaderboard">Рейтинг</a>
     <a class="hr-tab" href="#/cabinet" data-tab="cabinet">Личный кабинет</a>
@@ -39,8 +52,8 @@
   </nav>
 
   <section id="view" aria-live="polite"></section>
-  </div>
-</main>
+  </main>
+</div>
 <script src="app.js"></script>
 </body>
 </html>

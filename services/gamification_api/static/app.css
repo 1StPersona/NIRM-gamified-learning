@@ -147,3 +147,69 @@ a { color: var(--accent); }
   .nq-course-row { grid-template-columns: 1fr; }
   .nq-course-pick .select { min-width: 0; flex: 1 1 100%; }
 }
+
+/* ---------- Каркас: сайдбар слева (как в Duolingo, Stepik), в iframe портала и на телефоне — вкладки ---------- */
+.nq-app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+.nq-side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 6px; padding: 20px 14px; background: var(--s1); border-right: 1px solid var(--border); }
+.nq-brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; color: var(--text); text-decoration: none; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-5); }
+.nq-brand-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--s1); font-size: var(--fs-4); }
+.nq-nav-list { display: flex; flex-direction: column; gap: 2px; }
+.nq-nav { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--r-btn); color: var(--muted); text-decoration: none; font-weight: 500; }
+.nq-nav:hover { background: var(--s2); color: var(--text); }
+.nq-nav.active { background: var(--accent-soft); color: var(--accent); }
+.nq-nav[hidden] { display: none; }
+.nq-nav:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nq-side-user { margin-top: auto; display: flex; align-items: center; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+.nq-side-me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-btn); color: inherit; text-decoration: none; }
+.nq-side-me:hover { background: var(--s2); }
+.nq-side-me > span:last-child { display: flex; flex-direction: column; }
+.nq-side-name { font-weight: 600; font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nq-avatar.sm { width: 34px; height: 34px; font-size: var(--fs-2); }
+.nq-main { max-width: 1240px; }
+.nq-app .hr-tabs { display: none; }
+html.in-frame .nq-app { display: block; }
+html.in-frame .nq-side { display: none; }
+html.in-frame .nq-app .hr-tabs { display: flex; }
+@media (max-width: 960px) {
+  .nq-app { display: block; }
+  .nq-side { display: none; }
+  .nq-app .hr-tabs { display: flex; }
+}
+
+/* ---------- Главная ---------- */
+.nq-home { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.nq-hero { padding: 22px 24px; background: linear-gradient(135deg, var(--accent-soft), transparent 60%), var(--s1); }
+.nq-hero-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.nq-eyebrow { font-size: var(--fs-1); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+.nq-hero-t { font-family: var(--font-display); font-size: var(--fs-6); font-weight: 700; line-height: 1.2; margin: 6px 0 6px; }
+.nq-sec-h { display: flex; align-items: baseline; justify-content: space-between; margin: 8px 2px 12px; }
+.nq-sec-h h2 { font-size: var(--fs-5); font-weight: 600; }
+.nq-course-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.nq-course { display: flex; flex-direction: column; gap: 10px; transition: box-shadow 160ms, border-color 160ms; }
+.nq-course:hover { box-shadow: var(--shadow-md); }
+.nq-course.current { border-color: var(--accent-soft-2); }
+.nq-course h3 { font-size: var(--fs-4); font-weight: 600; line-height: 1.3; }
+.nq-course-ic { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-family: var(--font-display); font-weight: 700; }
+.nq-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--fs-2); line-height: 1.5; min-height: 3em; margin: 0; }
+.nq-course-foot { display: flex; align-items: flex-end; gap: 12px; margin-top: auto; padding-top: 4px; }
+.nq-today { display: flex; align-items: center; gap: 14px; }
+.nq-today-t { font-weight: 600; }
+.nq-ring { width: 76px; height: 76px; flex-shrink: 0; transform: rotate(-90deg); }
+.nq-ring circle { fill: none; stroke-width: 8; }
+.nq-ring .bg { stroke: var(--s3); }
+.nq-ring .fg { stroke: var(--green); stroke-linecap: round; transition: stroke-dasharray 500ms ease; }
+.nq-ring text { transform: rotate(90deg); transform-origin: 38px 38px; fill: var(--text); font: 700 var(--fs-3) var(--font-display); }
+.nq-lvl-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.nq-next-badge { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 10px; border-radius: var(--r-btn); background: var(--s2); }
+.nq-lb { list-style: none; margin: 0; padding: 0 8px 10px; }
+.nq-lb li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: var(--r-btn); }
+.nq-lb li.me { background: var(--accent-soft); }
+.nq-lb .nq-rank { width: 20px; text-align: center; }
+.nq-lb-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nq-quick { display: flex; flex-direction: column; gap: 4px; }
+.nq-quick a { padding: 8px 10px; border-radius: var(--r-btn); text-decoration: none; font-weight: 500; }
+.nq-quick a:hover { background: var(--s2); }
+@media (max-width: 1100px) { .nq-home { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .nq-ring .fg, .nq-course { transition: none; } }
+body[data-view="home"] #head-meta, body[data-view="home"] #head-sub { display: none; }
+.nq-app[hidden] { display: none; }

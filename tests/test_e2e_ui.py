@@ -58,7 +58,7 @@ def open_page(browser, url, width=1180):
 
 
 def test_student_solves_task_and_sees_progress(browser, base_url):
-    page, errors = open_page(browser, f"{base_url}/app/?user=e2e")
+    page, errors = open_page(browser, f"{base_url}/app/?user=e2e#/tasks")
     expect = pw.expect
     expect(page.locator("table.tbl tbody tr")).to_have_count(15)
     expect(page.locator(".list-footer")).to_contain_text("1–15 из 50")
@@ -114,7 +114,7 @@ def test_give_up_needs_inline_confirmation(browser, base_url):
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_phone_width_has_no_horizontal_scroll(browser, base_url, theme):
-    for route in ("#/tasks", "#/task/q48", "#/leaderboard", "#/cabinet", "#/group", "#/admin", "#/admin/import",
+    for route in ("#/home", "#/tasks", "#/task/q48", "#/leaderboard", "#/cabinet", "#/group", "#/admin", "#/admin/import",
                   "#/admin/python", "#/admin/new"):
         page, errors = open_page(browser, f"{base_url}/app/?user=e2e&role=teacher&theme={theme}{route}", width=390)
         page.wait_for_selector("#view > *")
@@ -128,7 +128,7 @@ def test_phone_width_has_no_horizontal_scroll(browser, base_url, theme):
 def test_control_condition_hides_game_layer(browser, base_url):
     import httpx
     httpx.put(f"{base_url}/api/teacher/students/ctrl/condition", json={"condition": "control"})
-    page, errors = open_page(browser, f"{base_url}/app/?user=ctrl")
+    page, errors = open_page(browser, f"{base_url}/app/?user=ctrl#/tasks")
     pw.expect(page.locator("table.tbl tbody tr")).to_have_count(15)
     assert page.locator("thead th", has_text="Опыт").count() == 0
     assert page.locator("thead th", has_text="Шанс").count() == 0
@@ -159,7 +159,7 @@ def test_teacher_sees_group_and_changes_condition(browser, base_url):
 
 
 def test_tabs_do_not_scroll_vertically(browser, base_url):
-    page, errors = open_page(browser, f"{base_url}/app/?user=e2e&role=teacher")
+    page, errors = open_page(browser, f"{base_url}/app/?user=e2e&role=teacher#/tasks")
     page.wait_for_selector("table.tbl")
     tabs = page.locator(".hr-tabs")
     assert tabs.evaluate("el => el.scrollHeight <= el.clientHeight")
@@ -200,7 +200,7 @@ def test_teacher_builds_course_and_student_solves_it(browser, base_url):
     expect(page.locator(".toast.success")).to_contain_text("Курс опубликован")
     assert not errors
 
-    st, errors2 = open_page(browser, f"{base_url}/app/?user=learner")
+    st, errors2 = open_page(browser, f"{base_url}/app/?user=learner#/tasks")
     st.locator("#f-course").select_option(label="Структуры данных · 2")
     expect(st.locator("table.tbl tbody tr")).to_have_count(2)
     st.get_by_role("link", name="Стек").click()
@@ -242,4 +242,17 @@ def test_keycloak_mode_shows_login_and_starts_pkce(browser, base_url, monkeypatc
     page.wait_for_timeout(500)
     assert seen and seen[0].startswith("http://kc.invalid/realms/nirm/protocol/openid-connect/auth?")
     assert "code_challenge_method=S256" in seen[0] and "client_id=nirm-web" in seen[0]
+    assert not errors
+
+
+def test_home_is_default_and_continues_course(browser, base_url):
+    page, errors = open_page(browser, f"{base_url}/app/?user=homer")
+    pw.expect(page.locator(".nq-hero")).to_be_visible()
+    pw.expect(page.locator("#head-title")).to_contain_text("homer")
+    pw.expect(page.locator(".nq-nav.active")).to_have_text("Главная")
+    assert not page.locator("#btn-next").is_visible()
+    pw.expect(page.locator(".nq-course").first).to_be_visible()
+    page.get_by_role("link", name="Начать").click()
+    pw.expect(page.locator("#answer")).to_be_visible()
+    assert "src=recommended" in page.url or "src=explore" in page.url
     assert not errors

@@ -8,6 +8,8 @@
   const $meta = document.getElementById("head-meta");
   const $next = document.getElementById("btn-next");
   const inFrame = window.parent !== window;
+  // в iframe портала навигацию даёт портал: свой сайдбар не показываем, остаются вкладки
+  if (inFrame) document.documentElement.classList.add("in-frame");
   const qs = new URLSearchParams(location.search);
   const fmt = new Intl.NumberFormat("ru-RU");
 
@@ -178,7 +180,7 @@
   const enc = encodeURIComponent;
 
   function parseHash() {
-    const h = location.hash.replace(/^#/, "") || "/tasks";
+    const h = location.hash.replace(/^#/, "") || "/home";
     const [path, query] = h.split("?");
     const parts = path.split("/").filter(Boolean);
     return { view: parts[0] || "tasks", id: parts[1], params: new URLSearchParams(query || "") };
@@ -241,6 +243,26 @@
     return S.courses;
   }
   function setCourse(id) { S.course = id; localStorage.setItem("nq.course", id); paintHead(); }
+  const TITLES = { cabinet: "Личный кабинет", leaderboard: "Рейтинг", group: "Группа", admin: "Курсы" };
+  function paintTitle(view) {
+    S.view = view;
+    document.body.dataset.view = view || "home";
+    const c = (S.courses || []).find((x) => x.id === S.course);
+    document.getElementById("head-title").textContent = view === "home" || !view
+      ? greet(S.profile && S.profile.name) : TITLES[view] || (c ? c.title : "Задания");
+    document.title = (view === "home" ? "Главная" : document.getElementById("head-title").textContent) + " · Квесты";
+  }
+  function paintSideUser() {
+    const p = S.profile, el = document.getElementById("side-user");
+    if (!p || !el) return;
+    const name = p.name || p.user_id;
+    const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+    el.innerHTML = `<a class="nq-side-me" href="#/cabinet"><span class="nq-avatar sm" aria-hidden="true">${esc(initials || "?")}</span>
+      <span style="min-width:0"><span class="nq-side-name">${esc(name)}</span><span class="nq-sub">${ROLE[AUTH.on ? p.role : S.role] || ROLE.student}${p.gamified ? ` · ур. ${p.level}` : ""}</span></span></a>
+      ${AUTH.on ? '<button class="btn btn-ghost btn-sm" type="button" id="side-logout" title="Выйти">Выйти</button>' : ""}`;
+    const lo = document.getElementById("side-logout");
+    if (lo) lo.onclick = logout;
+  }
   function paintHead() {
     const p = S.profile;
     if (!p) return;
@@ -1073,6 +1095,109 @@
     };
   }
 
+  // ---------- «Главная»: что делать дальше, курсы, цель дня, рейтинг ----------
+  const DAILY_GOAL = 3;
+  function greet(name) {
+    const h = new Date().getHours();
+    const part = h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
+    return `${part}, ${(name || "").split(/\s+/)[0] || "друг"}`;
+  }
+  function ring(done, goal) {
+    const r = 30, c = 2 * Math.PI * r, k = Math.min(1, done / goal);
+    return `<svg class="nq-ring" viewBox="0 0 76 76" role="img" aria-label="Цель дня: ${Math.min(done, goal)} из ${goal}">
+      <circle cx="38" cy="38" r="${r}" class="bg"/><circle cx="38" cy="38" r="${r}" class="fg" stroke-dasharray="${(c * k).toFixed(1)} ${c.toFixed(1)}"/>
+      <text x="38" y="43" text-anchor="middle">${Math.min(done, goal)}/${goal}</text></svg>`;
+  }
+
+  async function viewHome(params, rid) {
+    $view.innerHTML = loading("главную");
+    let p, courses, hist, next, lb;
+    try {
+      [p, courses, hist] = await Promise.all([loadProfile(true), loadCourses(true), api(`/api/users/${enc(S.user)}/history?page=1&size=50`)]);
+      const cur = courses.find((c) => c.id === S.course) || courses[0];
+      const rec = await api(`/api/recommend?user=${enc(S.user)}&course=${enc(cur.id)}`).catch(() => null);
+      [next, lb] = await Promise.all([
+        rec ? api(`/api/tasks/${enc(rec.task_id)}?user=${enc(S.user)}`).then((t) => ({ ...t, src: rec.source })).catch(() => null) : null,
+        p.gamified ? api(`/api/leaderboard?page=1&size=5&condition=${p.condition}`) : null,
+      ]);
+    } catch (e) { if (rid === S.renderId) errorBlock($view, "главную", e, () => viewHome(params, rid)); return; }
+    if (rid !== S.renderId) return;
+    const prog = Object.fromEntries((p.courses || []).map((c) => [c.id, c]));
+    const cur = courses.find((c) => c.id === S.course) || courses[0];
+    const cp = prog[cur.id] || { solved: 0, total: cur.tasks };
+    const today = new Date().toDateString();
+    const doneToday = hist.items.filter((h) => h.solved && new Date(h.ts).toDateString() === today).length;
+    const pctOf = (c) => (c.total ? Math.round((c.solved / c.total) * 100) : 0);
+    const finished = next && (next.status === "solved" || next.status === "revealed");
+    const span = p.level_to - p.level_from;
+    const nextBadge = (p.badges || []).find((b) => !b.earned);
+
+    $view.innerHTML = `<div class="nq-home">
+      <div class="nq-stack" style="min-width:0">
+        <section class="card nq-hero" aria-labelledby="h-cont">
+          <div class="nq-hero-top"><span class="chip chip-blue" style="text-transform:none;letter-spacing:0">${esc(cur.title)}</span>
+            <span class="muted num">Решено ${cp.solved} из ${cp.total} · ${pctOf(cp)} %</span></div>
+          <div class="nq-bar wide" style="margin:10px 0 18px"><span style="width:${pctOf(cp)}%"></span></div>
+          ${next && !finished ? `<div class="nq-eyebrow" id="h-cont">${cp.solved ? "Продолжить обучение" : "Начать курс"}</div>
+            <h2 class="nq-hero-t">${esc(next.title)}</h2>
+            <div class="nq-sub">${esc(next.topic)}${adaptiveUi() ? ` · шанс решить ${pct(next.p_success)}` : ""}${gamified() && next.xp ? ` · +${n(next.xp)} XP` : ""}</div>
+            <div class="nq-actions" style="margin-top:16px">
+              <a class="btn btn-primary" style="text-decoration:none" href="#/task/${esc(next.id)}?src=${next.src}">${cp.solved ? "Продолжить" : "Начать"} ${ICON.next}</a>
+              <a class="btn btn-secondary" style="text-decoration:none" href="#/tasks">Все задания курса</a></div>`
+          : `<div class="nq-eyebrow" id="h-cont">Курс пройден</div><h2 class="nq-hero-t">Все задания курса закрыты</h2>
+            <div class="nq-sub">Выберите другой курс ниже или вернитесь к задачам, чтобы попрактиковаться.</div>`}
+        </section>
+
+        <section aria-labelledby="h-courses">
+          <div class="nq-sec-h"><h2 id="h-courses">Мои курсы</h2><span class="muted">${courses.length} ${plural(courses.length, "курс", "курса", "курсов")}</span></div>
+          <div class="nq-course-grid">${courses.map((c) => {
+            const pr = prog[c.id] || { solved: 0, total: c.tasks };
+            const on = c.id === cur.id;
+            return `<article class="card nq-course${on ? " current" : ""}">
+              <div class="nq-course-ic" aria-hidden="true">${esc((c.title || "?").trim().slice(0, 2))}</div>
+              <h3>${esc(c.title)}</h3>
+              <p class="nq-clamp muted">${esc(c.description || "")}</p>
+              <div class="nq-topics">${(c.topics || []).slice(0, 3).map((t) => `<span class="chip chip-gray" style="text-transform:none;letter-spacing:0">${esc(t)}</span>`).join("")}</div>
+              <div class="nq-course-foot">
+                <div style="flex:1;min-width:0"><div class="nq-bar wide"><span style="width:${pctOf(pr)}%"></span></div>
+                  <div class="nq-sub num" style="margin-top:6px">${pr.solved} из ${pr.total} · ${pctOf(pr)} %</div></div>
+                <button class="btn ${on ? "btn-secondary" : "btn-primary"} btn-sm" type="button" data-open="${esc(c.id)}">${on ? "Открыть" : pr.solved ? "Продолжить" : "Начать"}</button>
+              </div></article>`;
+          }).join("")}</div>
+        </section>
+      </div>
+
+      <aside class="nq-stack">
+        ${p.gamified ? `<section class="card"><div class="card-h">Сегодня</div>
+          <div class="nq-today">${ring(doneToday, DAILY_GOAL)}
+            <div><div class="nq-today-t">${doneToday >= DAILY_GOAL ? "Цель дня выполнена" : `Цель дня: ${DAILY_GOAL} ${plural(DAILY_GOAL, "задача", "задачи", "задач")}`}</div>
+              <div class="nq-sub">${p.streak ? `Серия ${p.streak} ${plural(p.streak, "день", "дня", "дней")} подряд` : "Решите задачу, чтобы начать серию"}</div></div></div>
+          <div class="nq-lvl-row"><span class="nq-lvl">${p.level}</span>
+            <div style="flex:1"><div class="nq-bar wide"><span style="width:${span > 0 ? Math.min(100, ((p.xp - p.level_from) / span) * 100) : 100}%"></span></div>
+            <div class="nq-sub num" style="margin-top:6px">${n(p.xp)} XP · до ${p.level + 1}-го уровня ${n(p.level_to - p.xp)} XP</div></div></div>
+          ${nextBadge ? `<div class="nq-next-badge"><span class="nq-badge-ic" aria-hidden="true">${esc(nextBadge.mark)}</span>
+            <div><div class="nq-badge-t">Следующий значок: ${esc(nextBadge.title)}</div><div class="nq-badge-s">${esc(nextBadge.hint)}</div></div></div>` : ""}
+        </section>` : `<section class="card"><div class="card-h">Сегодня</div>
+          <div class="nq-sub">Решено сегодня: ${doneToday}. Всего решено: ${p.solved}.</div></section>`}
+
+        ${lb ? `<section class="card card-table"><div class="list-filters spread"><span class="card-h" style="border:0;margin:0;padding:0">Рейтинг</span>
+            <a href="#/leaderboard" class="muted" style="font-size:var(--fs-2)">Весь рейтинг</a></div>
+          ${lb.items.length ? `<ol class="nq-lb">${lb.items.map((r) => `<li class="${r.user_id === S.user ? "me" : ""}">
+            <span class="nq-rank${r.rank <= 3 ? " top" : ""}">${r.rank}</span><span class="nq-lb-name">${esc(r.user_id)}${r.user_id === S.user ? " · вы" : ""}</span>
+            <span class="num muted">${n(r.xp)} XP</span></li>`).join("")}</ol>
+            ${p.rank && p.rank > 5 ? `<div class="nq-sub" style="padding:0 18px 14px">Вы на ${p.rank}-м месте из ${p.users_total}</div>` : ""}`
+          : `<div class="nq-sub" style="padding:0 18px 16px">Рейтинг появится после первых решённых задач</div>`}</section>` : ""}
+
+        ${isStaff() ? `<section class="card"><div class="card-h">Преподавателю</div>
+          <div class="nq-quick">
+            <a href="#/admin/import">Создать курс из силлабуса</a>
+            <a href="#/admin">Курсы и задачи</a>
+            <a href="#/group">Группа и вовлечённость</a></div></section>` : ""}
+      </aside>
+    </div>`;
+    $view.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => { setCourse(b.dataset.open); go("#/tasks"); });
+  }
+
   // ---------- маршрутизация ----------
   async function route() {
     const rid = ++S.renderId;
@@ -1081,7 +1206,7 @@
     let { view, id, params } = parseHash();
     if (view === "progress") view = "cabinet";   // старые ссылки
     const tab = view === "task" ? "tasks" : view;
-    document.querySelectorAll(".hr-tab").forEach((a) => {
+    document.querySelectorAll(".hr-tab, .nq-nav").forEach((a) => {
       const on = a.dataset.tab === tab;
       a.classList.toggle("active", on);
       if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -1089,7 +1214,8 @@
     // одно главное действие на экран: в карточке задачи главная кнопка «Проверить»
     $next.classList.toggle("btn-primary", view !== "task");
     $next.classList.toggle("btn-secondary", view === "task");
-    $next.hidden = view === "admin" || view === "group";
+    $next.style.display = view === "tasks" || view === "task" ? "" : "none";   // у .btn свой display, [hidden] его не перебивает
+    paintTitle(view);
     post({ type: "navigate", path: location.hash || "#/tasks" });
     if (!S.profile) {
       $view.innerHTML = loading("профиль");
@@ -1099,15 +1225,19 @@
       }
       if (rid !== S.renderId) return;
     }
-    document.querySelector('[data-tab="leaderboard"]').hidden = !S.profile.gamified;
-    document.querySelector('[data-tab="group"]').hidden = !isStaff();
-    document.querySelector('[data-tab="admin"]').hidden = !isStaff();
+    const show = (t, on) => document.querySelectorAll(`[data-tab="${t}"]`).forEach((a) => { a.hidden = !on; });
+    show("leaderboard", S.profile.gamified);
+    show("group", isStaff());
+    show("admin", isStaff());
+    paintTitle(view);
+    paintSideUser();
     if (view === "group" && isStaff()) return viewGroup(params, rid);
     if (view === "admin" && isStaff()) return viewAdmin(id, params, rid);
     if (view === "task" && id) return viewTask(id, rid, params);
     if (view === "leaderboard" && S.profile.gamified) return viewLeaderboard(params, rid);
     if (view === "cabinet") return viewCabinet(params, rid);
-    return viewTasks(params, rid);
+    if (view === "tasks") return viewTasks(params, rid);
+    return viewHome(params, rid);
   }
   window.addEventListener("hashchange", route);
   if (qs.get("user")) localStorage.setItem("nq.user", qs.get("user"));
