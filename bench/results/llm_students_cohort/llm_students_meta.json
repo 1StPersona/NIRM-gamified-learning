@@ -1,0 +1,16 @@
+{
+  "model": "claude-haiku-5-5",
+  "profile": "cohort",
+  "cohort": "bench/results/cohort.csv",
+  "students": 45,
+  "reps": 6,
+  "attempts": 30,
+  "memory": 6,
+  "seed": 42,
+  "new_api_calls": 4650,
+  "usage": {
+    "input": 2570195,
+    "output": 551287
+  },
+  "note": "прогон 2026-12-12 на компьютере Danila; метрики пересчитаны --offline по журналу"
+}

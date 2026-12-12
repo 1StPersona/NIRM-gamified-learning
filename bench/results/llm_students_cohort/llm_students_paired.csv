@@ -1,0 +1,7 @@
+compare,metric,n,mean_diff,better,worse,p_sign_test
+adaptive - linear,zone,45,0.0363,30,3,0.0
+adaptive - linear,success,45,-0.0348,2,31,0.0
+adaptive - linear,new_topics,45,2.6,41,0,0.0
+mixed - linear,zone,45,0.0422,31,0,0.0
+mixed - linear,success,45,-0.0363,2,25,1e-05
+mixed - linear,new_topics,45,2.5333,41,1,0.0
