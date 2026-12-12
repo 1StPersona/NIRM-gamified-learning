@@ -17,6 +17,8 @@
 </head>
 <body>
 <main class="pane">
+  <div id="login" hidden></div>
+  <div id="shell">
   <header class="page-h">
     <div>
       <h1 class="page-title">Квесты по Python</h1>
@@ -31,11 +33,13 @@
   <nav class="hr-tabs" aria-label="Разделы">
     <a class="hr-tab" href="#/tasks" data-tab="tasks">Задания</a>
     <a class="hr-tab" href="#/leaderboard" data-tab="leaderboard">Рейтинг</a>
-    <a class="hr-tab" href="#/progress" data-tab="progress">Мой прогресс</a>
+    <a class="hr-tab" href="#/cabinet" data-tab="cabinet">Личный кабинет</a>
     <a class="hr-tab" href="#/group" data-tab="group" hidden>Группа</a>
+    <a class="hr-tab" href="#/admin" data-tab="admin" hidden>Курсы</a>
   </nav>
 
   <section id="view" aria-live="polite"></section>
+  </div>
 </main>
 <script src="app.js"></script>
 </body>

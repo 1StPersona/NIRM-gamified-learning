@@ -2,6 +2,7 @@
 import os
 
 import pytest
+import redis
 from fastapi.testclient import TestClient
 
 from services.gamification_api.app import RedisStore, app
@@ -54,3 +55,24 @@ def test_answer_flow_in_redis():
         assert p["solved"] == 1 and p["revealed"] == 1 and p["rank"] == 1
         assert c.get("/api/users/r2/history").json()["total"] == 2
         assert c.get("/api/tasks?user=r2&status=solved").json()["items"][0]["id"] == "q05"
+
+
+def test_courses_persist_in_redis():
+    import asyncio
+
+    from services.gamification_api import catalog, courses
+    redis.from_url(os.environ["REDIS_URL"]).flushdb()
+    app.state.store = RedisStore(os.environ["REDIS_URL"])
+    with TestClient(app) as c:
+        cid = c.post("/api/admin/courses", json={"title": "Сети"}).json()["id"]
+        c.post(f"/api/admin/courses/{cid}/tasks", json={"kind": "short", "title": "OSI",
+                                                       "question": "Сколько уровней в OSI?", "answer": "7"})
+        c.put(f"/api/admin/courses/{cid}", json={"status": "published"})
+        tid = f"{cid}-001"
+        assert c.post(f"/api/tasks/{tid}/answer", json={"user_id": "r1", "answer": "7"}).json()["correct"]
+    catalog.unregister_course(cid)
+    asyncio.run(courses.load_all(RedisStore(os.environ["REDIS_URL"])))   # новый процесс читает курсы из Redis
+    try:
+        assert catalog.CATALOG[tid].answer == "7"
+    finally:
+        catalog.unregister_course(cid)

@@ -62,6 +62,9 @@ class Store(Protocol):
     async def get_condition(self, user_id: str) -> str | None: ...
     async def set_condition(self, user_id: str, condition: str) -> None: ...
     async def history(self, user_id: str, offset: int, limit: int) -> tuple[int, list[dict]]: ...
+    async def list_courses(self) -> list[dict]: ...
+    async def save_course(self, course: dict) -> None: ...
+    async def delete_course(self, course_id: str) -> None: ...
 
 
 class MemoryStore:
@@ -70,6 +73,7 @@ class MemoryStore:
         self.tasks = dict(INITIAL_DIFFICULTY)
         self.hist: dict[str, list[dict]] = {}
         self.conditions: dict[str, str] = {}
+        self.courses: dict[str, dict] = {}
 
     async def get_user(self, user_id):
         s = self.users.get(user_id)
@@ -82,14 +86,14 @@ class MemoryStore:
                          self.conditions.get(user_id))
 
     async def snapshot(self, user_id, task_id=None):
-        return await self.get_state(user_id), dict(self.tasks)
+        return await self.get_state(user_id), await self.all_tasks()
 
     async def apply(self, user_id, ch):
         s = self.users.setdefault(user_id, UserState())
         s.xp += ch.xp_delta
         s.theta += ch.theta_delta
         if ch.task_id:
-            self.tasks[ch.task_id] += ch.d_delta
+            self.tasks[ch.task_id] = self.tasks.get(ch.task_id, INITIAL_DIFFICULTY.get(ch.task_id, 0.0)) + ch.d_delta
         if ch.solved_task:
             s.solved.add(ch.solved_task)
             s.tries.pop(ch.solved_task, None)
@@ -110,10 +114,11 @@ class MemoryStore:
         self.users.setdefault(user_id, UserState()).tries[task_id] = n
 
     async def get_task(self, task_id):
-        return self.tasks[task_id]
+        return self.tasks.get(task_id, INITIAL_DIFFICULTY.get(task_id, 0.0))
 
     async def all_tasks(self):
-        return dict(self.tasks)
+        # только опубликованные задачи: курс могли снять с публикации
+        return {tid: self.tasks.get(tid, d) for tid, d in INITIAL_DIFFICULTY.items()}
 
     def _ordered(self, condition=None):
         # по опыту, при равенстве по имени: порядок детерминирован
@@ -142,6 +147,15 @@ class MemoryStore:
     async def history(self, user_id, offset, limit):
         h = self.hist.get(user_id, [])
         return len(h), h[offset:offset + limit]
+
+    async def list_courses(self):
+        return [json.loads(json.dumps(c)) for c in self.courses.values()]
+
+    async def save_course(self, course):
+        self.courses[course["id"]] = json.loads(json.dumps(course))
+
+    async def delete_course(self, course_id):
+        self.courses.pop(course_id, None)
 
 
 class RedisStore:
@@ -215,6 +229,8 @@ class RedisStore:
             if ch.condition:
                 p.zincrby(f"leaderboard:{ch.condition}", ch.xp_delta, user_id)
             if ch.task_id:
+                # задача из нового курса могла ещё не попасть в хеш: сначала начальная сложность
+                p.hsetnx("tasks", ch.task_id, INITIAL_DIFFICULTY.get(ch.task_id, 0.0))
                 p.hincrbyfloat("tasks", ch.task_id, ch.d_delta)
             if ch.solved_task:
                 p.sadd(f"solved:{user_id}", ch.solved_task)
@@ -239,7 +255,7 @@ class RedisStore:
 
     async def get_task(self, task_id):
         d = await self.r.hget("tasks", task_id)
-        return float(d) if d is not None else INITIAL_DIFFICULTY[task_id]
+        return float(d) if d is not None else INITIAL_DIFFICULTY.get(task_id, 0.0)
 
     async def all_tasks(self):
         ts, cached = self._tasks_cache
@@ -288,3 +304,12 @@ class RedisStore:
             p.lrange(key, offset, offset + limit - 1)
             total, rows = await p.execute()
         return total, [json.loads(x) for x in rows]
+
+    async def list_courses(self):
+        return [json.loads(v) for v in (await self.r.hgetall("courses")).values()]
+
+    async def save_course(self, course):
+        await self.r.hset("courses", course["id"], json.dumps(course, ensure_ascii=False))
+
+    async def delete_course(self, course_id):
+        await self.r.hdel("courses", course_id)

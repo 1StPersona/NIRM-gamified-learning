@@ -2,8 +2,7 @@
 
 EI считается по формулам главы 2.1 (gamification.metrics) из журнала событий студента
 за последние WINDOW_DAYS дней. Сессия: события с перерывом не больше SESSION_GAP.
-Доступ: если задан TEACHER_TOKEN, запросы должны нести заголовок X-Teacher-Token.
-В портале роль и вход проверяет Keycloak, токен здесь нужен для автономного запуска.
+Доступ: роль teacher/admin из Keycloak, без Keycloak — TEACHER_TOKEN (если задан).
 """
 from __future__ import annotations
 
@@ -22,20 +21,16 @@ from pydantic import BaseModel
 from gamification import metrics, progression
 
 from . import catalog
+from .auth import require_roles
 from .store import HISTORY_CAP
 
 WINDOW_DAYS = 14
 SESSION_GAP = timedelta(minutes=30)
 
 
-def require_teacher(x_teacher_token: str | None = Header(None), token: str | None = Query(None)) -> None:
-    """Токен в заголовке; в ссылках на выгрузку CSV заголовок не передать, поэтому есть ?token=."""
-    expected = os.getenv("TEACHER_TOKEN")
-    if expected and expected not in (x_teacher_token, token):
-        raise HTTPException(403, "Раздел доступен только преподавателю")
-
-
-router = APIRouter(prefix="/api/teacher", dependencies=[Depends(require_teacher)], tags=["teacher"])
+# Keycloak: роль teacher или admin. Без Keycloak: TEACHER_TOKEN в заголовке X-Teacher-Token
+# или в ?token= (ссылки на выгрузку CSV не могут нести заголовок).
+router = APIRouter(prefix="/api/teacher", dependencies=[Depends(require_roles("teacher", "admin"))], tags=["teacher"])
 
 
 def _app():

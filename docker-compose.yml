@@ -7,14 +7,37 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes: ["redis-data:/data"]
     ports: ["6379:6379"]
+
+  # Вход и роли (student / teacher / admin). Realm nirm с клиентом nirm-web и тремя
+  # тестовыми пользователями импортируется при первом старте (deploy/keycloak/realm-nirm.json).
+  # Консоль: http://localhost:8080/admin  (KC_ADMIN / KC_ADMIN_PASSWORD, по умолчанию admin / admin).
+  keycloak:
+    image: keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: http://localhost:8080       # адрес, который видит браузер (он же issuer в токене)
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"  # сервис ходит за ключами по внутреннему имени keycloak
+      KC_HEALTH_ENABLED: "true"
+    volumes: ["./deploy/keycloak:/opt/keycloak/data/import:ro"]
+    ports: ["8080:8080"]
+
   gamification:
     build: .
     environment:
       REDIS_URL: redis://redis:6379/0
       NIRM_EXPERIMENT: ${NIRM_EXPERIMENT:-0}   # 1: условия К / СГ / АГ по хешу id
-      TEACHER_TOKEN: ${TEACHER_TOKEN:-}        # если задан, раздел «Группа» требует токен
+      # Keycloak. Чтобы работать без входа (как раньше), запустите с OIDC_ISSUER= (пусто).
+      OIDC_ISSUER: ${OIDC_ISSUER-http://localhost:8080/realms/nirm}
+      OIDC_JWKS_URL: http://keycloak:8080/realms/nirm/protocol/openid-connect/certs
+      OIDC_CLIENT_ID: nirm-web
+      TEACHER_TOKEN: ${TEACHER_TOKEN:-}        # только без Keycloak: токен для раздела «Группа»
+      # ИИ для импорта силлабуса (Claude). Без ключа создаётся черновик только с темами.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      NIRM_AI_MODEL: ${NIRM_AI_MODEL:-claude-opus-5-5}
     ports: ["8000:8000"]
-    depends_on: [redis]
+    depends_on: [redis, keycloak]
 
 volumes:
   redis-data:

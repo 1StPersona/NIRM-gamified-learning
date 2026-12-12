@@ -83,3 +83,67 @@ a { color: var(--accent); }
   .list-filters .input { flex: 1 1 100%; }
 }
 .hr-tab { text-decoration: none; }
+/* Вкладки: в workspace.css у .hr-tabs overflow-x:auto, а у вкладки margin-bottom:-1px. Вместе это давало
+   вертикальную прокрутку со стрелками в Windows. Убираем вылет и прячем полосу (горизонтально листается жестом). */
+.hr-tabs { overflow-y: hidden; scrollbar-width: none; }
+.hr-tabs::-webkit-scrollbar { display: none; }
+.hr-tab { margin-bottom: 0; }
+.hr-tab:focus-visible { outline-offset: -2px; }
+
+/* Вход */
+.nq-login { min-height: 70vh; display: grid; place-items: center; padding: 24px 0; }
+.nq-login-card { width: min(420px, 100%); text-align: center; padding: 32px 28px; }
+.nq-login-logo { width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 16px; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--s1); font-family: var(--font-display); font-weight: 700; font-size: var(--fs-5); }
+.nq-login-card h1 { font-family: var(--font-display); font-size: var(--fs-6); margin-bottom: 6px; }
+.nq-login-card .btn { width: 100%; justify-content: center; margin-top: 10px; }
+.nq-login-hint { margin-top: 18px; font-size: var(--fs-2); color: var(--muted); line-height: 1.5; }
+
+/* Личный кабинет */
+.nq-person { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.nq-avatar { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--accent-soft); color: var(--accent); font-family: var(--font-display); font-weight: 700; font-size: var(--fs-5); }
+.nq-person-name { font-size: var(--fs-5); font-weight: 600; }
+.nq-person .grow { flex: 1 1 220px; min-width: 0; }
+.nq-courses { display: flex; flex-direction: column; gap: 12px; }
+.nq-course-row { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; gap: 12px; align-items: center; }
+.nq-course-row .nq-bar { width: 100%; }
+
+/* Выбор курса */
+.nq-course-pick { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.nq-course-pick .select { min-width: 260px; max-width: 100%; }
+
+/* Задачи с выбором варианта */
+.nq-question { margin: 0 0 14px; line-height: 1.55; white-space: pre-wrap; }
+.nq-options { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.nq-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-btn); background: var(--s1); cursor: pointer; }
+.nq-option:hover { border-color: var(--border-strong); }
+.nq-option input { margin-top: 3px; accent-color: var(--accent); }
+.nq-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.nq-explain { margin-top: 12px; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--s2); border-radius: var(--r-btn); line-height: 1.5; white-space: pre-wrap; }
+
+/* Админ-панель курсов */
+.nq-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.nq-form .full { grid-column: 1 / -1; }
+.nq-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.nq-field > span { font-size: var(--fs-2); color: var(--muted); font-weight: 500; }
+.nq-field .hint { font-size: var(--fs-1); color: var(--muted2); }
+.textarea { width: 100%; resize: vertical; line-height: 1.5; }
+.textarea.mono { font-family: var(--font-mono); }
+.nq-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.nq-actions .spacer { flex: 1; }
+.nq-drop { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 16px; border: 1.5px dashed var(--border-strong); border-radius: var(--r-card); background: var(--s2); text-align: center; cursor: pointer; }
+.nq-drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.nq-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.nq-steps { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.nq-steps li { display: flex; gap: 10px; align-items: center; color: var(--muted); }
+.nq-steps li.on { color: var(--text); font-weight: 500; }
+.nq-steps li.done { color: var(--green-text); }
+.nq-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--s3); flex-shrink: 0; }
+.nq-steps li.on .nq-dot { background: var(--accent); animation: nq-pulse 1s ease-in-out infinite alternate; }
+.nq-steps li.done .nq-dot { background: var(--green); }
+@keyframes nq-pulse { to { opacity: 0.35; } }
+.nq-topics { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 600px) {
+  .nq-form { grid-template-columns: 1fr; }
+  .nq-course-row { grid-template-columns: 1fr; }
+  .nq-course-pick .select { min-width: 0; flex: 1 1 100%; }
+}

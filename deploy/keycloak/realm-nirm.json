@@ -1,0 +1,138 @@
+{
+  "realm": "nirm",
+  "enabled": true,
+  "displayName": "Квесты по Python",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "ru",
+    "en"
+  ],
+  "defaultLocale": "ru",
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 28800,
+  "roles": {
+    "realm": [
+      {
+        "name": "student",
+        "description": "Студент: решает задачи"
+      },
+      {
+        "name": "teacher",
+        "description": "Преподаватель: группа, курсы, импорт силлабуса"
+      },
+      {
+        "name": "admin",
+        "description": "Администратор платформы"
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-nirm",
+    "composite": true,
+    "composites": {
+      "realm": [
+        "student",
+        "offline_access",
+        "uma_authorization"
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "nirm-web",
+      "name": "Квесты по Python (веб)",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:8000",
+      "baseUrl": "/app/",
+      "redirectUris": [
+        "http://localhost:8000/app/*",
+        "http://127.0.0.1:8000/app/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8000/app/*##http://127.0.0.1:8000/app/*"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "profile",
+        "roles",
+        "email",
+        "basic"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "student",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Аружан",
+      "lastName": "Студентова",
+      "email": "student@nirm.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "student",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-nirm"
+      ]
+    },
+    {
+      "username": "teacher",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Ерлан",
+      "lastName": "Преподаватель",
+      "email": "teacher@nirm.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "teacher",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-nirm",
+        "teacher"
+      ]
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Админ",
+      "lastName": "Платформы",
+      "email": "admin@nirm.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-nirm",
+        "teacher",
+        "admin"
+      ]
+    }
+  ]
+}

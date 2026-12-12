@@ -1,4 +1,5 @@
-"""Каталог квестов: 50 задач «Что выведет программа?» по Python.
+"""Каталог задач: встроенный курс «Python» (50 задач «Что выведет программа?») и курсы,
+созданные в админ-панели (в том числе из силлабуса через ИИ).
 
 Задачи упорядочены по возрастанию начальной сложности: q00 = −2.5 … q49 = +2.4 по шкале Эло
 (та же шкала, что в прототипе сервиса). Дальше сложность уточняется онлайн (adaptive.elo_update).
@@ -16,6 +17,10 @@ from dataclasses import dataclass
 QUESTION = "Что выведет программа?"
 
 
+BUILTIN_COURSE = "python"
+KINDS = ("output", "choice", "short")   # вывод кода, выбор варианта, короткий ответ
+
+
 @dataclass(frozen=True)
 class Task:
     id: str
@@ -24,6 +29,12 @@ class Task:
     code: str
     answer: str
     difficulty: float  # начальная сложность по шкале Эло
+    course: str = BUILTIN_COURSE
+    kind: str = "output"
+    question: str = QUESTION
+    options: tuple[str, ...] = ()
+    explanation: str = ""
+    accept: tuple[str, ...] = ()   # другие верные ответы для kind=short
 
 
 # (тема, название, код). Порядок задаёт сложность.
@@ -114,9 +125,41 @@ def _build() -> dict[str, Task]:
     return tasks
 
 
+# Реестр всех опубликованных задач процесса. Меняется только через register_course/unregister_course.
 CATALOG: dict[str, Task] = _build()
-TOPICS: list[str] = list(dict.fromkeys(t.topic for t in CATALOG.values()))
 INITIAL_DIFFICULTY: dict[str, float] = {tid: t.difficulty for tid, t in CATALOG.items()}
+TOPICS: list[str] = list(dict.fromkeys(t.topic for t in CATALOG.values()))   # темы встроенного курса
+
+
+def course_tasks(course: str) -> dict[str, Task]:
+    return {tid: t for tid, t in CATALOG.items() if t.course == course}
+
+
+def course_topics(course: str) -> list[str]:
+    return list(dict.fromkeys(t.topic for t in CATALOG.values() if t.course == course))
+
+
+def unregister_course(course: str) -> None:
+    for tid in [tid for tid, t in CATALOG.items() if t.course == course]:
+        CATALOG.pop(tid, None)
+        INITIAL_DIFFICULTY.pop(tid, None)
+
+
+def register_course(course: dict) -> None:
+    """Публикует задачи курса (dict из хранилища) в реестре. Черновики не регистрируются."""
+    unregister_course(course["id"])
+    if course.get("status") != "published":
+        return
+    for t in course.get("tasks", []):
+        task = Task(
+            id=t["id"], title=t["title"], topic=t.get("topic") or "Общее", code=t.get("code") or "",
+            answer=t["answer"], difficulty=float(t.get("difficulty", 0.0)), course=course["id"],
+            kind=t.get("kind", "short"), question=t.get("question") or QUESTION,
+            options=tuple(t.get("options") or ()), explanation=t.get("explanation") or "",
+            accept=tuple(t.get("accept") or ()),
+        )
+        CATALOG[task.id] = task
+        INITIAL_DIFFICULTY[task.id] = task.difficulty
 
 
 def _canonical(text: str) -> str:
@@ -124,5 +167,14 @@ def _canonical(text: str) -> str:
     return re.sub(r"\s*([,:\[\](){}])\s*", r"\1", normalize(text)).replace('"', "'")
 
 
+def check_task(t: Task, answer: str) -> bool:
+    if t.kind == "choice":
+        return normalize(answer) == normalize(t.answer)
+    if t.kind == "short":
+        given = normalize(answer).casefold()
+        return any(given == normalize(a).casefold() for a in (t.answer, *t.accept))
+    return _canonical(answer) == _canonical(t.answer)
+
+
 def check(task_id: str, answer: str) -> bool:
-    return _canonical(answer) == _canonical(CATALOG[task_id].answer)
+    return check_task(CATALOG[task_id], answer)

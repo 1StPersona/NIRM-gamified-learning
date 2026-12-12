@@ -83,8 +83,9 @@ def test_student_solves_task_and_sees_progress(browser, base_url):
     page.get_by_role("link", name="Рейтинг").click()
     expect(page.locator("tr.nq-me")).to_contain_text("e2e")
 
-    # прогресс: значок получен, задача в истории
-    page.get_by_role("link", name="Мой прогресс").click()
+    # личный кабинет: значок получен, задача в истории
+    page.get_by_role("link", name="Личный кабинет").click()
+    expect(page.locator(".nq-person-name")).to_have_text("e2e")
     expect(page.locator(".nq-badge.earned")).to_have_count(1)
     expect(page.locator("#hist")).to_contain_text(catalog.CATALOG[tid].title)
     assert not errors
@@ -113,7 +114,8 @@ def test_give_up_needs_inline_confirmation(browser, base_url):
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_phone_width_has_no_horizontal_scroll(browser, base_url, theme):
-    for route in ("#/tasks", "#/task/q48", "#/leaderboard", "#/progress", "#/group"):
+    for route in ("#/tasks", "#/task/q48", "#/leaderboard", "#/cabinet", "#/group", "#/admin", "#/admin/import",
+                  "#/admin/python", "#/admin/new"):
         page, errors = open_page(browser, f"{base_url}/app/?user=e2e&role=teacher&theme={theme}{route}", width=390)
         page.wait_for_selector("#view > *")
         page.wait_for_timeout(300)
@@ -153,4 +155,91 @@ def test_teacher_sees_group_and_changes_condition(browser, base_url):
     # студент без роли преподавателя раздела не видит
     p2, _ = open_page(browser, f"{base_url}/app/?user=e2e#/group")
     pw.expect(p2.get_by_role("link", name="Группа")).to_be_hidden()
+    assert not errors
+
+
+def test_tabs_do_not_scroll_vertically(browser, base_url):
+    page, errors = open_page(browser, f"{base_url}/app/?user=e2e&role=teacher")
+    page.wait_for_selector("table.tbl")
+    tabs = page.locator(".hr-tabs")
+    assert tabs.evaluate("el => el.scrollHeight <= el.clientHeight")
+    assert tabs.evaluate("el => getComputedStyle(el).overflowY") == "hidden"
+    assert not errors
+
+
+def test_teacher_builds_course_and_student_solves_it(browser, base_url):
+    page, errors = open_page(browser, f"{base_url}/app/?user=prof&role=teacher#/admin")
+    expect = pw.expect
+    expect(page.locator("#a-list tbody tr")).to_have_count(1)            # только встроенный курс
+    page.get_by_role("link", name="Новый курс").click()
+    page.fill("input[name=title]", "Структуры данных")
+    page.get_by_role("button", name="Создать черновик").click()
+    form = page.locator("[data-task-form]")
+    expect(form).to_be_visible()                                         # редактор первой задачи открыт сразу
+    form.locator("select[name=kind]").select_option("choice")
+    form.locator("input[name=title]").fill("Стек")
+    form.locator("input[name=topic]").fill("Линейные структуры")
+    form.locator("textarea[name=question]").fill("Какая структура работает по принципу LIFO?")
+    form.locator("textarea[name=options]").fill("Очередь\nСтек\nДек")
+    form.locator("input[name=answer]").fill("Стек")
+    form.locator("textarea[name=explanation]").fill("Last in, first out")
+    form.get_by_role("button", name="Добавить задачу").click()
+    expect(page.locator(".toast.success")).to_contain_text("Задача добавлена")
+
+    page.get_by_role("button", name="Добавить задачу").click()           # вторая: вывод кода с запуском
+    form = page.locator("[data-task-form]")
+    form.locator("select[name=kind]").select_option("output")
+    form.locator("input[name=title]").fill("Срез")
+    form.locator("textarea[name=code]").fill("print([1, 2, 3][::-1])")
+    form.get_by_role("button", name="Запустить код").click()
+    expect(form.locator(".nq-reveal")).to_have_text("[3, 2, 1]")
+    form.get_by_role("button", name="Добавить задачу").click()
+    expect(page.locator("tr[data-tid]")).to_have_count(2)
+
+    page.locator("label", has=page.locator("#c-pub")).click()
+    expect(page.locator(".toast.success")).to_contain_text("Курс опубликован")
+    assert not errors
+
+    st, errors2 = open_page(browser, f"{base_url}/app/?user=learner")
+    st.locator("#f-course").select_option(label="Структуры данных · 2")
+    expect(st.locator("table.tbl tbody tr")).to_have_count(2)
+    st.get_by_role("link", name="Стек").click()
+    st.get_by_label("Стек").check()
+    st.get_by_role("button", name="Проверить").click()
+    expect(st.locator("#t-out")).to_contain_text("Верно")
+    expect(st.locator(".nq-explain")).to_have_text("Last in, first out")
+    st.get_by_role("link", name="Личный кабинет").click()
+    expect(st.locator(".nq-courses")).to_contain_text("Решено 1 из 2")
+    assert not errors2
+
+
+def test_syllabus_upload_without_ai_creates_draft(browser, base_url, monkeypatch, tmp_path):
+    from services.gamification_api import courses
+
+    async def no_ai(*a):
+        raise TypeError("Could not resolve authentication method")
+    monkeypatch.setattr(courses, "ai_generate", no_ai)
+    f = tmp_path / "syllabus.txt"
+    f.write_text("Силлабус: Компьютерные сети\nНеделя 1. Модель OSI\nНеделя 2. TCP и UDP\n", encoding="utf-8")
+    page, errors = open_page(browser, f"{base_url}/app/?user=prof&role=teacher#/admin/import")
+    page.set_input_files("#s-file", str(f))
+    pw.expect(page.locator("#s-name")).to_have_text("syllabus.txt")
+    page.get_by_role("button", name="Составить курс").click()
+    pw.expect(page.locator(".nq-task-h h2")).to_have_text("Компьютерные сети", timeout=10000)
+    pw.expect(page.locator(".toast.success")).to_contain_text("ANTHROPIC_API_KEY")
+    pw.expect(page.locator(".nq-topics .chip")).to_have_count(2)
+    assert not errors
+
+
+def test_keycloak_mode_shows_login_and_starts_pkce(browser, base_url, monkeypatch):
+    monkeypatch.setenv("OIDC_ISSUER", "http://kc.invalid/realms/nirm")
+    page, errors = open_page(browser, f"{base_url}/app/#/tasks")
+    pw.expect(page.get_by_role("button", name="Войти через Keycloak")).to_be_visible()
+    pw.expect(page.locator("#shell")).to_be_hidden()
+    seen = []
+    page.route("http://kc.invalid/**", lambda route: (seen.append(route.request.url), route.fulfill(body="ok")))
+    page.get_by_role("button", name="Войти через Keycloak").click()
+    page.wait_for_timeout(500)
+    assert seen and seen[0].startswith("http://kc.invalid/realms/nirm/protocol/openid-connect/auth?")
+    assert "code_challenge_method=S256" in seen[0] and "client_id=nirm-web" in seen[0]
     assert not errors
