@@ -69,10 +69,12 @@ def make_store() -> Store:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await courses.load_all(app.state.store)
-    if os.getenv("NIRM_DEMO") == "1":
-        from .seed import seed, seed_campus
+    from .seed import seed, seed_campus
+    demo = os.getenv("NIRM_DEMO") == "1"
+    if demo:
         await seed(app.state.store)
-        await seed_campus(app.state.store)
+    # Стартовые группы и курсы преподавателя нужны всегда; демо-студенты только в режиме NIRM_DEMO.
+    await seed_campus(app.state.store, with_students=demo)
     yield
 
 

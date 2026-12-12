@@ -114,24 +114,25 @@ DEMO_COURSES = [
 ]
 
 
-async def seed_campus(store: Store) -> None:
+async def seed_campus(store: Store, with_students: bool = True) -> None:
     """Группы, преподаватель и каталог курсов для демонстрации. Повторно не создаётся."""
     from . import catalog as cat
 
     if await store.list_docs("groups"):
         return
+    students = STUDENTS if with_students else []
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for uid, name, role in (("admin", "Админ Платформы", "admin"), ("teacher", "Преподаватель Курсов", "teacher"),
                             ("student", "Студент Тестовый", "student")):
         await store.save_doc("people", {"id": uid, "name": name, "role": role, "created_at": now})
-    for name in STUDENTS:
+    for name in students:
         await store.save_doc("people", {"id": name, "name": name, "role": "student", "created_at": now})
-    half = len(STUDENTS) // 2
+    half = len(students) // 2
     await store.save_doc("groups", {"id": "g-is21", "name": "ИС-21", "semester": "Весна 2027", "credit_limit": 30,
-                                    "teachers": ["teacher"], "members": ["student", *STUDENTS[:half]],
+                                    "teachers": ["teacher"], "members": ["student", *students[:half]],
                                     "created_at": now})
     await store.save_doc("groups", {"id": "g-is22", "name": "ИС-22", "semester": "Весна 2027", "credit_limit": 30,
-                                    "teachers": ["teacher"], "members": STUDENTS[half:], "created_at": now})
+                                    "teachers": ["teacher"], "members": students[half:], "created_at": now})
     for cid, title, credits, desc, tasks in DEMO_COURSES:
         rows = [t | {"id": f"{cid}-{i + 1:03d}", "difficulty": round(-1 + i * 0.5, 2)} for i, t in enumerate(tasks)]
         c = {"id": cid, "title": title, "description": desc, "status": "published", "source": "manual",
@@ -141,5 +142,5 @@ async def seed_campus(store: Store) -> None:
         cat.register_course(c)
     rng = random.Random(11)
     extra = [c[0] for c in DEMO_COURSES]
-    for name in STUDENTS:   # демо-студенты уже решали Python, и у каждого есть ещё пара курсов
+    for name in students:   # демо-студенты уже решали Python, и у каждого есть ещё пара курсов
         await store.save_doc("enroll", {"id": name, "courses": ["python", *rng.sample(extra, 2)], "updated_at": now})

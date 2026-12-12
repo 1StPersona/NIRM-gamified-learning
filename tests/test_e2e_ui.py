@@ -174,7 +174,7 @@ def test_tabs_do_not_scroll_vertically(browser, base_url):
 def test_teacher_builds_course_and_student_solves_it(browser, base_url):
     page, errors = open_page(browser, f"{base_url}/app/?user=prof&role=teacher#/admin")
     expect = pw.expect
-    expect(page.locator("#a-list tbody tr")).to_have_count(2)            # только встроенные курсы: Python и Код-арена
+    expect(page.locator("#a-list tbody tr")).to_have_count(8)            # Python, Код-арена и 6 стартовых курсов преподавателя
     page.get_by_role("link", name="Новый курс").click()
     page.fill("input[name=title]", "Структуры данных")
     page.get_by_role("button", name="Создать черновик").click()
