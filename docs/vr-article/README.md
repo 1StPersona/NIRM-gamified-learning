@@ -4,7 +4,7 @@ Materials for the paper *Gamified Virtual Reality Environments in Higher Educati
 
 | File | Content |
 |---|---|
-| `matrix_ratings.csv` | All 44 cells of the mechanics × VR-type matrix (Table 2): rating (`+` / `±`) and justification. 33 `+`, 11 `±`, no `−`. The ratings are the author's expert judgements and are hypotheses pending the Delphi validation described in Section 7.1 of the paper. |
+| `matrix_ratings.csv` | All 44 cells of the mechanics × VR-type matrix (Table 2): rating (`+` / `±`) and justification. 33 `+`, 11 `±`, no `−`. The ratings are the author's expert judgements and are hypotheses pending the Delphi validation described in Section 7.2 of the paper. |
 | `sources.csv` | Cited sources with DOI, URL or ISBN. |
 | `content.py` | Full text of the paper (abstract, sections, tables, references). |
 | `build.py` | Builds `paper.docx` from the official CEUR one-column Word template (`CEUR-Template-1col.docx`, from the IHCAIS 2026 site). |

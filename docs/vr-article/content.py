@@ -171,7 +171,7 @@ BODY = [
       "interface elements that compete with the task for attention; and (c) robustness to the novelty effect, that "
       "is, whether the mechanic can sustain engagement after the first sessions. The ratings were assigned by the "
       "author on the basis of the reviewed evidence and are treated as hypotheses for empirical validation; the "
-      "procedure planned for their validation is described in Section 7.1."),
+      "procedure planned for their validation is described in Section 7.2."),
 
 ('h1', 'Results: the mechanics-by-immersion matrix'),
 ('p', "The proposed matrix is a two-dimensional table whose rows are the eleven categories of game mechanics and whose "
@@ -211,7 +211,7 @@ BODY = [
       "validated in educational settings and are therefore all implementable to some degree in every environment, and "
       "the fact that the reviewed literature reports limitations of particular combinations rather than an absence of "
       "effect. The absence of “−” ratings is itself a hypothesis to be tested: it may indicate that the three-point "
-      "scale is too coarse at its lower end, and the validation study in Section 7.1 explicitly asks experts whether "
+      "scale is too coarse at its lower end, and the validation study in Section 7.2 explicitly asks experts whether "
       "any combination should be rated “−”."),
 
 ('h1', 'A human-centred AI layer for adaptive gamified VR'),
@@ -340,7 +340,7 @@ BODY = [
       "Second, the three-point scale is coarse and does not capture differences between subject areas or learner "
       "groups. Third, the AI layer is specified at the level of architecture and has not been implemented or evaluated "
       "with students. Fourth, the case study demonstrates the applicability of the algorithm but does not measure "
-      "learning outcomes. These limitations define the next steps described in Section 7.1: an expert Delphi study to calibrate the ratings, "
+      "learning outcomes. These limitations define the next steps described in Section 7.2: an expert Delphi study to calibrate the ratings, "
       "a prototype of the AI layer for the network administration course, and a controlled experiment comparing a "
       "static and an adaptive assignment of mechanics."),
 
