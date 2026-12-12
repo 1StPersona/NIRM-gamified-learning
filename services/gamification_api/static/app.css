@@ -1,4 +1,4 @@
-/* Стили приложения «Квесты по Python». Только токены из workspace.css: литералов цвета и кегля нет. */
+/* Стили платформы Questory. Основа: токены портала из workspace.css. Ниже, в блоке «Questory», лежит палитра бренда: яркие акценты для игрового слоя. */
 
 body { font-size: var(--fs-3); }
 a { color: var(--accent); }
@@ -213,3 +213,264 @@ html.in-frame .nq-app .hr-tabs { display: flex; }
 @media (prefers-reduced-motion: reduce) { .nq-ring .fg, .nq-course { transition: none; } }
 body[data-view="home"] #head-meta, body[data-view="home"] #head-sub { display: none; }
 .nq-app[hidden] { display: none; }
+
+/* ---------- Аналитика ---------- */
+.nq-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.nq-kpi { padding: 16px 18px; }
+.nq-kpi-l { font-size: var(--fs-2); color: var(--muted); font-weight: 500; }
+.nq-kpi-v { font-family: var(--font-display); font-size: var(--fs-6); font-weight: 700; margin: 4px 0 2px; }
+.nq-kpi-v small { font-size: var(--fs-3); color: var(--muted); font-weight: 500; }
+.nq-delta { font-weight: 600; }
+.nq-delta.up { color: var(--green-text); }
+.nq-delta.down { color: var(--red-text); }
+.nq-an-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.nq-chart { width: 100%; height: auto; display: block; }
+.nq-chart rect { fill: var(--accent-2); opacity: 0.85; }
+.nq-chart rect.today { fill: var(--accent); opacity: 1; }
+.nq-chart rect.zero { fill: var(--s3); opacity: 1; }
+.nq-chart rect:hover { opacity: 1; }
+.nq-chart .ax { stroke: var(--border); }
+.nq-chart .lbl, .nq-heat .lbl { fill: var(--muted); font-size: 11px; font-family: var(--font-sans); }
+.nq-heat { width: 100%; max-width: 560px; height: auto; display: block; }
+.nq-heat .h0, .nq-heat-legend .h0 { fill: var(--s3); background: var(--s3); }
+.nq-heat .h1, .nq-heat-legend .h1 { fill: var(--accent-soft-2); background: var(--accent-soft-2); }
+.nq-heat .h2, .nq-heat-legend .h2 { fill: var(--accent-2); fill-opacity: 0.55; background: color-mix(in srgb, var(--accent-2) 55%, transparent); }
+.nq-heat .h3, .nq-heat-legend .h3 { fill: var(--accent-2); background: var(--accent-2); }
+.nq-heat .h4, .nq-heat-legend .h4 { fill: var(--accent); background: var(--accent); }
+.nq-heat-legend { display: flex; align-items: center; gap: 4px; margin-top: 10px; }
+.nq-heat-legend span { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+.nq-topic-list { display: flex; flex-direction: column; gap: 10px; }
+.nq-topic-row { display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr) 52px; gap: 12px; align-items: center; }
+.nq-topic-name { font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nq-topic-n { text-align: right; font-size: var(--fs-2); }
+.nq-stack-bar { display: flex; height: 10px; border-radius: var(--r-pill); background: var(--s3); overflow: hidden; }
+.nq-stack-bar .ok { background: var(--accent); }
+.nq-stack-bar .rv { background: var(--border-strong); }
+.nq-stack-bar .warn { background: var(--red); }
+.nq-legend { display: flex; gap: 14px; margin-top: 12px; flex-wrap: wrap; }
+.nq-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--s3); vertical-align: -1px; }
+.nq-legend i.ok { background: var(--accent); }
+.nq-legend i.rv { background: var(--border-strong); }
+.chip-red { background: var(--red-soft); color: var(--red-text); }
+/* неделя на главной */
+.nq-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); text-decoration: none; color: inherit; }
+.nq-week-d { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.nq-week-bar { position: relative; width: 100%; max-width: 26px; height: 46px; border-radius: 6px; background: var(--s3); overflow: hidden; }
+.nq-week-bar > span { position: absolute; inset: auto 0 0 0; background: var(--accent-2); border-radius: 6px; }
+.nq-week-d.today .nq-week-bar > span { background: var(--accent); }
+.nq-week-l { font-size: var(--fs-1); color: var(--muted); }
+.nq-week-d.today .nq-week-l { color: var(--accent); font-weight: 600; }
+.nq-week-n { font-size: var(--fs-1); color: var(--muted); min-height: 1em; }
+@media (max-width: 900px) { .nq-an-grid { grid-template-columns: 1fr; } }
+
+/* =====================================================================
+   Questory: бренд и игровой слой. Яркие цвета заданы токенами здесь,
+   в разметке и JS литералов цвета нет (холст арены читает эти же токены).
+   ===================================================================== */
+:root {
+  --q-violet: #7c3aed; --q-indigo: #4f46e5; --q-sky: #0ea5e9; --q-pink: #ec4899;
+  --q-orange: #f97316; --q-amber: #f59e0b; --q-yellow: #facc15; --q-green: #22c55e; --q-teal: #14b8a6;
+  --q-grad: linear-gradient(135deg, #6d28d9 0%, #4f46e5 45%, #0ea5e9 100%);
+  --q-grad-warm: linear-gradient(135deg, #f97316 0%, #ec4899 100%);
+  --q-grad-green: linear-gradient(135deg, #22c55e 0%, #14b8a6 100%);
+  --q-on-grad: #ffffff;
+  --q-on-grad-muted: rgba(255, 255, 255, 0.78);
+  --q-glass: rgba(255, 255, 255, 0.16);
+  --q-glass-2: rgba(255, 255, 255, 0.26);
+  --q-shadow-glow: 0 18px 40px -18px rgba(79, 70, 229, 0.55);
+  /* поле арены */
+  --q-floor: #f3f1ff; --q-floor-2: #ebe7ff; --q-wall: #312e81; --q-wall-top: #4338ca;
+  --q-board: #ecfdf5; --q-board-2: #d1fae5; --q-snake: #16a34a; --q-snake-head: #15803d; --q-apple: #ef4444; --q-leaf: #22c55e;
+  --q-robot: #7c3aed; --q-robot-2: #a78bfa; --q-eye: #ffffff; --q-pupil: #111827; --q-flag: #ec4899; --q-star: #facc15;
+  --q-medal-1: #f5b301; --q-medal-2: #9ca3af; --q-medal-3: #c2763a;
+}
+html[data-theme="dark"] {
+  --q-glass: rgba(255, 255, 255, 0.12);
+  --q-glass-2: rgba(255, 255, 255, 0.2);
+  --q-shadow-glow: 0 18px 40px -18px rgba(124, 58, 237, 0.7);
+  --q-floor: #1e1b3a; --q-floor-2: #252149; --q-wall: #0b0a1f; --q-wall-top: #3730a3;
+  --q-board: #0f2a20; --q-board-2: #12352a; --q-snake: #22c55e; --q-snake-head: #4ade80;
+  --q-pupil: #0b0a1f;
+}
+
+/* бренд */
+.nq-brand { gap: 12px; letter-spacing: -0.01em; }
+.nq-brand-ic { width: 36px; height: 36px; border-radius: 11px; background: var(--q-grad); box-shadow: var(--q-shadow-glow); color: var(--q-on-grad); }
+.nq-brand-ic svg { width: 22px; height: 22px; }
+.nq-brand-name { background: var(--q-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.nq-nav.active { background: var(--accent-soft); color: var(--q-indigo); font-weight: 600; }
+html[data-theme="dark"] .nq-nav.active { color: var(--accent-2); }
+.nq-nav .nq-nav-new { margin-left: auto; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 7px; border-radius: var(--r-pill); background: var(--q-grad-warm); color: var(--q-on-grad); }
+
+/* шапка: счётчики как в Duolingo */
+.page-h { align-items: center; }
+.nq-head-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.nq-stats { display: flex; gap: 8px; }
+.nq-stat { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 10px; border-radius: var(--r-pill); background: var(--s1); border: 1px solid var(--border); font-weight: 700; font-variant-numeric: tabular-nums; text-decoration: none; color: var(--text); }
+.nq-stat svg { width: 18px; height: 18px; flex-shrink: 0; }
+.nq-stat.fire svg { color: var(--q-orange); }
+.nq-stat.fire.off svg { color: var(--muted2); }
+.nq-stat.xp svg { color: var(--q-amber); }
+.nq-stat.lvl svg { color: var(--q-violet); }
+.nq-stat:hover { border-color: var(--border-strong); }
+body:not([data-view="tasks"]) #head-meta, body:not([data-view="tasks"]) #head-sub { display: none; }
+@media (max-width: 600px) { .nq-stat { height: 32px; padding: 0 10px 0 8px; } .nq-stats { gap: 6px; } }
+
+/* герой на главной */
+.nq-hero { position: relative; overflow: hidden; border: 0; background: var(--q-grad); color: var(--q-on-grad); box-shadow: var(--q-shadow-glow); padding: 26px 28px; }
+.nq-hero .nq-sub, .nq-hero .muted { color: var(--q-on-grad-muted); }
+.nq-hero .nq-eyebrow { color: var(--q-on-grad); opacity: 0.85; }
+.nq-hero .chip { background: var(--q-glass-2); color: var(--q-on-grad); }
+.nq-hero .nq-bar { background: var(--q-glass); }
+.nq-hero .nq-bar > span { background: var(--q-on-grad); }
+.nq-hero .btn-primary { background: var(--q-on-grad); color: var(--q-indigo); border-color: transparent; }
+.nq-hero .btn-primary:hover { filter: brightness(0.96); background: var(--q-on-grad); }
+.nq-hero .btn-secondary { background: var(--q-glass); color: var(--q-on-grad); border-color: var(--q-glass-2); }
+.nq-hero .btn-secondary:hover { background: var(--q-glass-2); }
+.nq-hero-t { font-size: 30px; letter-spacing: -0.02em; max-width: 520px; }
+.nq-hero > *:not(.nq-hero-art) { position: relative; z-index: 1; }
+.nq-hero-art { position: absolute; right: -10px; bottom: -14px; width: 250px; height: 200px; opacity: 0.95; pointer-events: none; }
+.nq-hero-art .g1 { fill: var(--q-glass); }
+.nq-hero-art .g2 { fill: var(--q-glass-2); }
+.nq-hero-art .st { fill: var(--q-yellow); }
+.nq-hero-art .tx { fill: var(--q-on-grad); font: 700 34px var(--font-mono); }
+@media (max-width: 700px) { .nq-hero-art { opacity: 0.35; } .nq-hero-t { font-size: 24px; } }
+
+/* обложки курсов */
+.nq-course { padding: 0; overflow: hidden; gap: 0; }
+.nq-course-cover { position: relative; height: 92px; background: var(--q-grad); display: flex; align-items: flex-end; padding: 14px 16px; }
+.nq-course-cover.c1 { background: var(--q-grad-warm); }
+.nq-course-cover.c2 { background: var(--q-grad-green); }
+.nq-course-cover.c3 { background: linear-gradient(135deg, var(--q-pink), var(--q-violet)); }
+.nq-course-cover.c4 { background: linear-gradient(135deg, var(--q-sky), var(--q-teal)); }
+.nq-course-cover .nq-course-ic { width: 46px; height: 46px; border-radius: 14px; background: var(--q-glass-2); color: var(--q-on-grad); backdrop-filter: blur(4px); }
+.nq-course-cover .nq-course-ic svg { width: 26px; height: 26px; }
+.nq-course-cover .chip { position: absolute; top: 12px; right: 12px; background: var(--q-glass-2); color: var(--q-on-grad); text-transform: none; letter-spacing: 0; }
+.nq-course-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 16px; flex: 1; }
+.nq-course:hover { transform: translateY(-2px); }
+.nq-course { transition: box-shadow 160ms, transform 160ms; }
+
+/* карточка «Сегодня» */
+.nq-ring .fg { stroke: var(--q-orange); }
+.nq-ring.done .fg { stroke: var(--q-green); }
+.nq-today-t { font-size: var(--fs-4); }
+.nq-lvl { background: var(--q-grad); color: var(--q-on-grad); }
+.nq-bar > span { background: linear-gradient(90deg, var(--q-violet), var(--q-sky)); }
+.nq-week-bar > span { background: linear-gradient(180deg, var(--q-amber), var(--q-orange)); }
+.nq-week-d.today .nq-week-bar > span { background: linear-gradient(180deg, var(--q-pink), var(--q-orange)); }
+.nq-week-d.today .nq-week-l { color: var(--q-orange); }
+.nq-promo { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: var(--r-card); background: var(--q-grad-warm); color: var(--q-on-grad); text-decoration: none; box-shadow: 0 14px 30px -18px var(--q-pink); }
+.nq-promo:hover { filter: brightness(1.04); }
+.nq-promo svg { width: 40px; height: 40px; flex-shrink: 0; }
+.nq-promo b { display: block; font-size: var(--fs-4); }
+.nq-promo span { color: var(--q-on-grad-muted); font-size: var(--fs-2); }
+
+/* значки: цветные медали */
+.nq-badge { border-radius: var(--r-card); padding: 12px; }
+.nq-badge-ic { width: 44px; height: 44px; border-radius: 50%; font-size: var(--fs-3); }
+.nq-badge.earned .nq-badge-ic { color: var(--q-on-grad); box-shadow: 0 6px 16px -8px var(--q-violet); }
+.nq-badge.earned:nth-child(6n+1) .nq-badge-ic { background: var(--q-grad); }
+.nq-badge.earned:nth-child(6n+2) .nq-badge-ic { background: var(--q-grad-warm); }
+.nq-badge.earned:nth-child(6n+3) .nq-badge-ic { background: var(--q-grad-green); }
+.nq-badge.earned:nth-child(6n+4) .nq-badge-ic { background: linear-gradient(135deg, var(--q-pink), var(--q-violet)); }
+.nq-badge.earned:nth-child(6n+5) .nq-badge-ic { background: linear-gradient(135deg, var(--q-amber), var(--q-orange)); }
+.nq-badge.earned:nth-child(6n) .nq-badge-ic { background: linear-gradient(135deg, var(--q-sky), var(--q-teal)); }
+.nq-badge:not(.earned) .nq-badge-ic { background: var(--s3); color: var(--muted2); border: 2px dashed var(--border-strong); }
+.nq-badge.earned { border-color: transparent; background: var(--s1); box-shadow: var(--shadow-md); }
+
+/* KPI с цветной иконкой */
+.nq-kpi { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; align-items: start; }
+.nq-kpi-ico { grid-row: span 3; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: var(--q-on-grad); background: var(--q-grad); }
+.nq-kpi-ico svg { width: 22px; height: 22px; }
+.nq-kpi-ico.warm { background: var(--q-grad-warm); }
+.nq-kpi-ico.green { background: var(--q-grad-green); }
+.nq-kpi-ico.sky { background: linear-gradient(135deg, var(--q-sky), var(--q-teal)); }
+.nq-kpi-ico.amber { background: linear-gradient(135deg, var(--q-yellow), var(--q-orange)); }
+.nq-kpi-v { margin: 0; }
+
+/* графики аналитики */
+.nq-chart rect { fill: var(--q-violet); opacity: 0.8; }
+.nq-chart rect.today { fill: var(--q-orange); }
+.nq-chart-wrap { position: relative; }
+.nq-chart-empty { position: absolute; inset: 0 0 22px; display: grid; place-items: center; text-align: center; color: var(--muted); font-size: var(--fs-2); }
+.nq-heat { width: auto; max-width: 100%; }
+.nq-heat .h1, .nq-heat-legend .h1 { fill: color-mix(in srgb, var(--q-violet) 25%, var(--s3)); background: color-mix(in srgb, var(--q-violet) 25%, var(--s3)); }
+.nq-heat .h2, .nq-heat-legend .h2 { fill: color-mix(in srgb, var(--q-violet) 50%, var(--s3)); fill-opacity: 1; background: color-mix(in srgb, var(--q-violet) 50%, var(--s3)); }
+.nq-heat .h3, .nq-heat-legend .h3 { fill: var(--q-violet); background: var(--q-violet); }
+.nq-heat .h4, .nq-heat-legend .h4 { fill: var(--q-pink); background: var(--q-pink); }
+.nq-stack-bar .ok, .nq-legend i.ok { background: linear-gradient(90deg, var(--q-violet), var(--q-sky)); }
+
+/* кабинет: обложка профиля */
+.nq-profile { padding: 0; overflow: hidden; margin-bottom: 16px; }
+.nq-profile-cover { height: 96px; background: var(--q-grad); position: relative; }
+.nq-profile-cover svg { position: absolute; right: 16px; top: 10px; width: 180px; height: 80px; }
+.nq-profile-cover .g1 { fill: var(--q-glass); }
+.nq-profile-cover .st { fill: var(--q-yellow); }
+.nq-profile .nq-person { padding: 0 20px 18px; margin-top: -32px; align-items: flex-end; }
+.nq-profile .nq-avatar { width: 84px; height: 84px; font-size: var(--fs-6); background: var(--q-grad-warm); color: var(--q-on-grad); border: 4px solid var(--s1); position: relative; }
+.nq-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.nq-tile { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.nq-tile .nq-kpi-ico { grid-row: auto; }
+.nq-tile b { display: block; font-family: var(--font-display); font-size: var(--fs-5); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.nq-tile span { font-size: var(--fs-2); color: var(--muted); }
+
+/* пустые состояния с картинкой */
+.nq-empty-art { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 16px 30px; text-align: center; }
+.nq-empty-art svg { width: 120px; height: 90px; }
+.nq-empty-art .g1 { fill: var(--accent-soft-2); }
+.nq-empty-art .g2 { fill: var(--q-violet); }
+.nq-empty-art .g3 { fill: var(--q-yellow); }
+.nq-empty-art b { font-size: var(--fs-4); }
+.nq-empty-art p { margin: 0; color: var(--muted); max-width: 380px; }
+.nq-empty-art .btn { margin-top: 8px; }
+
+/* рейтинг: медали */
+.nq-medal { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-weight: 800; font-size: var(--fs-2); color: var(--q-on-grad); }
+.nq-medal.m1 { background: var(--q-medal-1); box-shadow: 0 4px 12px -4px var(--q-medal-1); }
+.nq-medal.m2 { background: var(--q-medal-2); }
+.nq-medal.m3 { background: var(--q-medal-3); }
+
+/* вход */
+.nq-login { min-height: 100vh; background: var(--q-grad); padding: 24px; }
+.nq-login-card { box-shadow: var(--shadow-menu); border: 0; }
+.nq-login-logo { background: var(--q-grad); box-shadow: var(--q-shadow-glow); }
+.nq-login-logo svg { width: 32px; height: 32px; }
+.nq-login-card h1 { background: var(--q-grad); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 32px; }
+
+/* ---------- Код-арена ---------- */
+.nq-arena { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.nq-arena > * { min-width: 0; }
+.nq-stage { padding: 14px; }
+.nq-stage-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.nq-score { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.nq-score svg { width: 18px; height: 18px; }
+.nq-canvas-box { position: relative; border-radius: 14px; overflow: hidden; background: var(--s2); }
+.nq-canvas-box canvas { display: block; width: 100%; height: auto; }
+.nq-overlay { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.nq-overlay > div { padding: 12px 18px; border-radius: 14px; font-weight: 700; font-size: var(--fs-4); color: var(--q-on-grad); box-shadow: var(--shadow-menu); animation: nq-pop 420ms ease; }
+.nq-overlay .win { background: var(--q-grad-green); }
+.nq-overlay .fail { background: var(--q-grad-warm); }
+.nq-controls { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+.nq-controls .spacer { flex: 1; }
+.btn-go { background: var(--q-grad-green); color: var(--q-on-grad); border: 0; font-weight: 700; box-shadow: 0 10px 22px -12px var(--q-green); }
+.btn-go:hover { filter: brightness(1.05); }
+.btn-go:disabled { opacity: 0.6; }
+.nq-speed { display: inline-flex; border: 1px solid var(--border); border-radius: var(--r-btn); overflow: hidden; }
+.nq-speed button { border: 0; background: transparent; padding: 6px 10px; font: inherit; font-size: var(--fs-2); color: var(--muted); cursor: pointer; }
+.nq-speed button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.nq-goal { margin: 0 0 10px; font-weight: 600; line-height: 1.5; }
+.nq-api { font-size: var(--fs-2); color: var(--muted); line-height: 1.6; margin: 0 0 12px; }
+.nq-api code { font-family: var(--font-mono); background: var(--s3); color: var(--text); padding: 1px 6px; border-radius: 5px; }
+.nq-editor { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr); border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; background: var(--s2); }
+.nq-editor:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft-2); }
+.nq-gutter { margin: 0; padding: 12px 8px 12px 0; text-align: right; color: var(--muted2); font: var(--fs-2)/1.6 var(--font-mono); user-select: none; background: var(--s3); overflow: hidden; white-space: pre; }
+.nq-editor textarea { border: 0; outline: 0; resize: vertical; min-height: 260px; padding: 12px 14px; background: transparent; color: var(--text); font: var(--fs-2)/1.6 var(--font-mono); tab-size: 4; white-space: pre; overflow: auto; }
+.nq-log { margin-top: 10px; font: var(--fs-2)/1.5 var(--font-mono); background: var(--s2); border: 1px solid var(--border); border-radius: var(--r-btn); padding: 8px 12px; white-space: pre-wrap; max-height: 140px; overflow: auto; }
+.nq-log.err { border-color: var(--red); background: var(--red-soft); color: var(--red-text); }
+.nq-hint-k { font-size: var(--fs-1); color: var(--muted2); }
+@media (max-width: 960px) { .nq-arena { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .nq-course, .nq-overlay > div { transition: none; animation: none; } }
+.nq-profile .nq-person { margin-top: 0; padding-top: 12px; align-items: center; }
+.nq-profile .nq-avatar { margin-top: -54px; align-self: flex-start; }
+.nq-editor textarea, .nq-code { font-variant-ligatures: none; }
+.nq-an-grid > *, .nq-kpis > * { min-width: 0; }

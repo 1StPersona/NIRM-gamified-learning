@@ -108,10 +108,10 @@ def make_course(c, tasks=(CHOICE, SHORT, OUTPUT), publish=True, headers=None):
 
 def test_course_lifecycle_and_task_kinds(c):
     cid = make_course(c, publish=False)
-    assert [x["id"] for x in c.get("/api/courses").json()] == ["python"]           # черновик не виден
+    assert [x["id"] for x in c.get("/api/courses").json()] == ["python", "arena"]   # черновик не виден
     assert c.get(f"/api/tasks?user=s&course={cid}").status_code == 404
     c.put(f"/api/admin/courses/{cid}", json={"status": "published"})
-    assert [x["id"] for x in c.get("/api/courses").json()] == ["python", cid]
+    assert [x["id"] for x in c.get("/api/courses").json()] == ["python", "arena", cid]
 
     rows = c.get(f"/api/tasks?user=s&course={cid}").json()
     assert [r["kind"] for r in rows["items"]] == ["choice", "short", "output"]
@@ -131,7 +131,7 @@ def test_course_lifecycle_and_task_kinds(c):
     assert c.post(f"/api/tasks/{ids[2]}/answer", json={"user_id": "s", "answer": "[1,2,3]"}).json()["correct"]
 
     me = c.get("/api/me?user=s").json()
-    assert {x["id"]: x["solved"] for x in me["courses"]} == {"python": 0, cid: 3}
+    assert {x["id"]: x["solved"] for x in me["courses"]} == {"python": 0, "arena": 0, cid: 3}
     assert c.get(f"/api/recommend?user=s&course={cid}").json()["task_id"] in ids
 
     c.put(f"/api/admin/courses/{cid}", json={"status": "draft"})                 # снят с публикации
@@ -246,3 +246,23 @@ def test_dev_teacher_token_protects_admin(c, monkeypatch):
 
 def test_now_is_timezone_aware():
     assert datetime.fromisoformat(courses._now()).tzinfo == timezone.utc
+
+
+def test_analytics_personal_and_group(c, kc):
+    s = H("an1")
+    tid = "q00"
+    ans = catalog.CATALOG[tid].answer
+    assert kc.post(f"/api/tasks/{tid}/answer", json={"answer": "неверно"}, headers=s).status_code == 200
+    assert kc.post(f"/api/tasks/{tid}/answer", json={"answer": ans}, headers=s).json()["correct"]
+    d = kc.get("/api/analytics?course=python", headers=s).json()
+    assert d["kpi"]["solved_7d"] == 1 and d["kpi"]["solved_total"] == 1 and d["kpi"]["avg_attempts"] == 2
+    assert len(d["daily"]) == 84 and d["daily"][-1]["solved"] == 1 and d["daily"][-1]["xp"] > 0
+    assert next(t for t in d["topics"] if t["topic"] == "Основы")["solved"] == 1
+    # чужой user в запросе игнорируется: в режиме Keycloak аналитика всегда своя
+    assert kc.get("/api/analytics?user=other&course=python", headers=s).json()["kpi"]["solved_total"] == 1
+    # группа: только преподавателю
+    assert kc.get("/api/teacher/analytics?course=python", headers=s).status_code == 403
+    g = kc.get("/api/teacher/analytics?course=python", headers=H("t1", roles=("teacher",))).json()
+    assert g["students"] >= 1 and g["active_7d"] >= 1 and len(g["daily"]) == 28
+    row = next(t for t in g["tasks"] if t["id"] == tid)
+    assert row["solved"] >= 1 and row["solve_rate"] is not None

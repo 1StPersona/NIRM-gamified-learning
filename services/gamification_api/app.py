@@ -24,9 +24,11 @@ from pydantic import BaseModel, Field
 
 from gamification import adaptive, progression
 
-from . import catalog, courses
+from . import arena, catalog, courses
 from .auth import Principal, can_view, get_principal, me, public_config
 from .store import Change, MemoryStore, RedisStore, Store, UserState  # noqa: F401 (реэкспорт для тестов)
+
+arena.register()   # встроенный курс «Код-арена»: интерактивные задачи с роботом и змейкой
 
 # Каталог квестов: 50 задач со сложностью от −2.5 до +2.4 по шкале Эло.
 TASKS: dict[str, float] = dict(catalog.INITIAL_DIFFICULTY)
@@ -119,7 +121,7 @@ Source = Literal["list", "recommended", "explore"]
 
 class AnswerIn(BaseModel):
     user_id: str | None = Field(None, pattern=USER_ID)   # в режиме Keycloak берётся из токена
-    answer: str = Field(max_length=2000)
+    answer: str = Field(max_length=6000)   # для задач арены это код студента
     source: Source = "list"   # откуда студент открыл задачу: для анализа RQ3
 
 
@@ -361,10 +363,25 @@ async def get_task(task_id: str, user: str | None = Query(None, pattern=USER_ID)
         if st in ("new", "tried") else 0,
         "condition": cond,
     }
+    if t.kind == "arena":
+        out["arena"] = arena.level_public(task_id)
     if st in ("solved", "revealed"):
         out["answer"] = t.answer
         out["explanation"] = t.explanation
     return out
+
+
+class RunIn(BaseModel):
+    code: str = Field(min_length=1, max_length=6000)
+
+
+@app.post("/api/tasks/{task_id}/run")
+async def run_arena(task_id: str, body: RunIn, _p: Principal = P) -> dict:
+    """Пробный запуск кода в «Код-арене»: кадры для анимации и итог. Попытки и опыт не меняются."""
+    t = catalog.CATALOG.get(task_id)
+    if not t or t.kind != "arena":
+        raise HTTPException(404, "Это не задача арены")
+    return await asyncio.to_thread(arena.run, task_id, body.code)
 
 
 @app.post("/api/tasks/{task_id}/answer", response_model=AnswerResult)
@@ -375,7 +392,10 @@ async def answer(task_id: str, body: AnswerIn, p: Principal = P) -> AnswerResult
     store = _store()
     async with _lock(uid):
         s = await store.get_state(uid)
-        correct = catalog.check(task_id, body.answer)
+        if catalog.CATALOG[task_id].kind == "arena":   # запуск в песочнице не должен держать цикл событий
+            correct = await asyncio.to_thread(catalog.check, task_id, body.answer)
+        else:
+            correct = catalog.check(task_id, body.answer)
         if task_id in s.solved or task_id in s.revealed:
             return AnswerResult(correct=correct, attempts=0, practice=True)
         attempts = s.tries.get(task_id, 0) + 1
@@ -494,6 +514,11 @@ from .teacher import router as teacher_router  # noqa: E402  (нужны фун�
 app.include_router(teacher_router)
 app.include_router(courses.public)
 app.include_router(courses.admin)
+
+from . import analytics  # noqa: E402
+
+app.include_router(analytics.public)
+app.include_router(analytics.staff)
 
 # ---------- статика ----------
 

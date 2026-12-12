@@ -1,4 +1,4 @@
-/* Квесты по Python: экран приложения для iframe портала Workspace.
+/* Questory: геймифицированная платформа обучения. Работает самостоятельно и во iframe портала Workspace.
    Без библиотек и внешних ресурсов. Адрес экрана живёт в hash: #/tasks?status=open&page=2, #/task/q12 … */
 "use strict";
 
@@ -68,6 +68,19 @@
     next: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
     refresh: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
     empty: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"/></svg>',
+    fire: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 3.5 5 5.5 5 11a5 5 0 0 1-10 0c0-2.4 1.2-4 2.5-5 .1 1.6.8 2.7 2 3.2C11 8.7 11.2 5 12 2z"/></svg>',
+    bolt: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>',
+    gem: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3h12l4 6-10 12L2 9z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>',
+    cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>',
+    users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 15c1.6.7 2.6 2.4 3 5"/></svg>',
+    play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>',
+    joy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7.5 10.5v4M5.5 12.5h4"/><circle cx="15.5" cy="11.5" r="1" fill="currentColor"/><circle cx="17.8" cy="13.8" r="1" fill="currentColor"/></svg>',
+    code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/></svg>',
+    book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.8-4.9 4.6 1.3 6.6L12 17.2l-5.9 3.3 1.3-6.6L2.5 9.3l6.6-.8z"/></svg>',
+    apple: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 7c-1.5-1-5-1.3-6.3 2-1.4 3.6.6 9 3.3 10.5 1.2.7 2 .2 3-.3 1 .5 1.8 1 3 .3C17.7 18 19.7 12.6 18.3 9 17 5.7 13.5 6 12 7z"/><path d="M12 7c0-2 1-3.5 3-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     err: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg>',
   };
 
@@ -165,9 +178,9 @@
     $shell.hidden = true; $login.hidden = false;
     const local = /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(AUTH.cfg.issuer || "");
     $login.innerHTML = `<div class="nq-login"><div class="card nq-login-card">
-      <div class="nq-login-logo" aria-hidden="true">Py</div>
-      <h1>Квесты по Python</h1>
-      <p class="muted">Задачи с адаптивной сложностью, опыт, уровни и рейтинг группы</p>
+      <div class="nq-login-logo" aria-hidden="true">${document.querySelector(".nq-brand-ic").innerHTML}</div>
+      <h1>Questory</h1>
+      <p class="muted">Учитесь через квесты: задачи подстраиваются под вас, а за успехи вы получаете опыт, уровни и значки</p>
       ${message ? `<div class="toast error" role="alert" style="margin-top:16px;text-align:left">${esc(message)}</div>` : ""}
       <button class="btn btn-primary" type="button" id="btn-login" style="margin-top:22px">Войти через Keycloak</button>
       <button class="btn btn-secondary" type="button" id="btn-register">Создать аккаунт</button>
@@ -198,6 +211,11 @@
 
   // ---------- состояния ----------
   const loading = (what) => `<div class="nq-loading">Загружаем ${esc(what)}…</div>`;
+  const ART = `<svg viewBox="0 0 120 90" aria-hidden="true"><ellipse class="g1" cx="60" cy="78" rx="44" ry="8"/>
+    <rect class="g1" x="26" y="14" width="68" height="56" rx="12"/><rect class="g2" x="36" y="26" width="30" height="6" rx="3"/>
+    <rect class="g2" x="36" y="38" width="46" height="6" rx="3" opacity=".55"/><rect class="g2" x="36" y="50" width="22" height="6" rx="3" opacity=".35"/>
+    <path class="g3" d="M96 10l2.4 5 5.4.6-4 3.7 1.1 5.4L96 22l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/><circle class="g3" cx="18" cy="22" r="3"/></svg>`;
+  const emptyArt = (t, s, action) => `<div class="nq-empty-art">${ART}<b>${esc(t)}</b><p>${esc(s)}</p>${action || ""}</div>`;
   const emptyBlock = (t, s, action) => `<div class="wx-empty"><div class="wx-empty-ic">${ICON.empty}</div>
     <div class="wx-empty-t">${esc(t)}</div><div class="wx-empty-s">${esc(s)}</div>${action || ""}</div>`;
   function errorBlock(el, what, err, retry) {
@@ -243,14 +261,14 @@
     return S.courses;
   }
   function setCourse(id) { S.course = id; localStorage.setItem("nq.course", id); paintHead(); }
-  const TITLES = { cabinet: "Личный кабинет", leaderboard: "Рейтинг", group: "Группа", admin: "Курсы" };
+  const TITLES = { analytics: "Аналитика", cabinet: "Личный кабинет", leaderboard: "Рейтинг", group: "Группа", admin: "Курсы" };
   function paintTitle(view) {
     S.view = view;
     document.body.dataset.view = view || "home";
     const c = (S.courses || []).find((x) => x.id === S.course);
     document.getElementById("head-title").textContent = view === "home" || !view
       ? greet(S.profile && S.profile.name) : TITLES[view] || (c ? c.title : "Задания");
-    document.title = (view === "home" ? "Главная" : document.getElementById("head-title").textContent) + " · Квесты";
+    document.title = (view === "home" ? "Главная" : document.getElementById("head-title").textContent) + " · Questory";
   }
   function paintSideUser() {
     const p = S.profile, el = document.getElementById("side-user");
@@ -263,21 +281,32 @@
     const lo = document.getElementById("side-logout");
     if (lo) lo.onclick = logout;
   }
+  function paintStats(p) {
+    const el = document.getElementById("head-stats");
+    if (!el) return;
+    if (!p || !p.gamified) { el.innerHTML = ""; return; }
+    el.innerHTML = `<a class="nq-stat fire${p.streak ? "" : " off"}" href="#/analytics" title="Серия дней подряд">${ICON.fire}${p.streak}</a>
+      <a class="nq-stat xp" href="#/cabinet" title="Опыт">${ICON.bolt}${n(p.xp)}</a>
+      <a class="nq-stat lvl" href="#/cabinet" title="Уровень">${ICON.gem}${p.level}</a>`;
+  }
   function paintHead() {
     const p = S.profile;
     if (!p) return;
+    paintStats(p);
     const span = p.level_to - p.level_from, done = p.xp - p.level_from;
     const w = span > 0 ? Math.min(100, (done / span) * 100) : 100;
     const c = (S.courses || []).find((x) => x.id === S.course);
     const intro = c && c.id !== "python" ? `${c.title}: ${c.tasks} ${plural(c.tasks, "задача", "задачи", "задач")}${p.adaptive ? " с адаптивным подбором сложности" : ""}`
       : p.adaptive ? "Задачи «что выведет программа» с адаптивным подбором сложности" : "Задачи «что выведет программа» по возрастанию сложности";
     if (!p.gamified) {   // условие К: без игрового слоя
-      $sub.textContent = p.solved ? `Решено ${p.solved} из ${p.total_tasks}` : intro;
+      const cq = (p.courses || []).find((x) => x.id === S.course) || { solved: p.solved, total: p.total_tasks };
+      $sub.textContent = cq.solved ? `Решено ${cq.solved} из ${cq.total}` : intro;
       $meta.hidden = true;
       return;
     }
-    $sub.textContent = p.solved
-      ? `Решено ${p.solved} из ${p.total_tasks} · ${p.rank ? `место ${p.rank} из ${p.users_total}` : "ещё нет в рейтинге"}${p.streak ? ` · серия ${p.streak} ${plural(p.streak, "день", "дня", "дней")}` : ""}`
+    const cp = (p.courses || []).find((x) => x.id === S.course) || { solved: p.solved, total: p.total_tasks };
+    $sub.textContent = cp.solved
+      ? `Решено ${cp.solved} из ${cp.total} · ${p.rank ? `место ${p.rank} из ${p.users_total}` : "ещё нет в рейтинге"}${p.streak ? ` · серия ${p.streak} ${plural(p.streak, "день", "дня", "дней")}` : ""}`
       : intro;
     $meta.hidden = false;
     $meta.innerHTML = `<span class="nq-lvl" title="Уровень">${p.level}</span>
@@ -395,7 +424,7 @@
     return code.split("\n").map((l) => `<span class="ln">${lineHtml(l) || " "}</span>`).join("");
   }
 
-  const KIND = { output: "Что выведет программа?", choice: "Выберите верный вариант", short: "Впишите ответ" };
+  const KIND = { output: "Что выведет программа?", choice: "Выберите верный вариант", short: "Впишите ответ", arena: "Код-арена" };
   async function viewTask(id, rid, params) {
     const src = ["recommended", "explore"].includes(params.get("src")) ? params.get("src") : "list";
     $view.innerHTML = loading("задание");
@@ -405,6 +434,11 @@
       return;
     }
     if (rid !== S.renderId) return;
+    const cs = await loadCourses().catch(() => []);
+    if (rid !== S.renderId) return;
+    if (t.course !== S.course && cs.some((c) => c.id === t.course)) setCourse(t.course);
+    paintTitle("task");
+    if (t.kind === "arena") return viewArena(t, src, rid);
     const closed = t.status === "solved" || t.status === "revealed";
     $view.innerHTML = `
       <a class="btn btn-ghost btn-sm" href="${S.lastList}" style="text-decoration:none;margin-left:-10px">${ICON.back} К списку</a>
@@ -537,6 +571,273 @@
     };
   }
 
+  // ---------- «Код-арена»: код управляет роботом или змейкой ----------
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  function arenaPainter(canvas, game, level) {
+    const ctx = canvas.getContext("2d");
+    const grid = game === "robot" ? level.grid : null;
+    const cols = game === "robot" ? grid[0].length : level.size[0];
+    const rows = game === "robot" ? grid.length : level.size[1];
+    let cell = 40;
+    function fit() {
+      const w = canvas.parentElement.clientWidth || 480;
+      cell = Math.max(18, Math.min(56, Math.floor(w / cols)));
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = cols * cell * dpr; canvas.height = rows * cell * dpr;
+      canvas.style.width = cols * cell + "px"; canvas.style.height = rows * cell + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    const C = {};
+    function colors() {
+      ["floor", "floor-2", "wall", "wall-top", "board", "board-2", "snake", "snake-head", "apple", "leaf", "robot", "robot-2", "eye", "pupil", "flag", "star"]
+        .forEach((k) => { C[k] = cssVar("--q-" + k); });
+    }
+    function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+    function star(cx, cy, R, fill) {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? R * 0.45 : R;
+        ctx.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+      }
+      ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+    }
+    const ANG = { up: -Math.PI / 2, right: 0, down: Math.PI / 2, left: Math.PI };
+    function drawRobot(f, prev, t) {
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const c = grid[y][x];
+        if (c === "#") {
+          ctx.fillStyle = C.wall; rr(x * cell + 1, y * cell + 1, cell - 2, cell - 2, cell * 0.18); ctx.fill();
+          ctx.fillStyle = C["wall-top"]; rr(x * cell + 3, y * cell + 3, cell - 6, cell * 0.35, cell * 0.14); ctx.fill();
+        } else {
+          ctx.fillStyle = (x + y) % 2 ? C.floor : C["floor-2"]; ctx.fillRect(x * cell, y * cell, cell, cell);
+        }
+        if (c === "F") {
+          const px = x * cell + cell * 0.32, py = y * cell + cell * 0.18;
+          ctx.fillStyle = C.wall; ctx.fillRect(px, py, cell * 0.07, cell * 0.66);
+          ctx.fillStyle = C.flag; ctx.beginPath(); ctx.moveTo(px + cell * 0.07, py);
+          ctx.lineTo(px + cell * 0.5, py + cell * 0.14); ctx.lineTo(px + cell * 0.07, py + cell * 0.3); ctx.fill();
+        }
+      }
+      const pulse = 1 + 0.08 * Math.sin(performance.now() / 220);
+      (f.stars || []).forEach(([x, y]) => star(x * cell + cell / 2, y * cell + cell / 2, cell * 0.3 * pulse, C.star));
+      const a = prev || f;
+      const k = prev ? t : 1;
+      const x = (a.x + (f.x - a.x) * k + 0.5) * cell, y = (a.y + (f.y - a.y) * k + 0.5) * cell;
+      let a0 = ANG[a.dir], a1 = ANG[f.dir];
+      if (a1 - a0 > Math.PI) a0 += 2 * Math.PI; if (a0 - a1 > Math.PI) a1 += 2 * Math.PI;
+      const ang = a0 + (a1 - a0) * k;
+      const shake = f.crashed ? Math.sin(performance.now() / 30) * cell * 0.05 : 0;
+      ctx.save(); ctx.translate(x + shake, y); ctx.rotate(ang);
+      const s = cell * 0.36;
+      const g = ctx.createLinearGradient(-s, -s, s, s);
+      g.addColorStop(0, f.crashed ? C.apple : C["robot-2"]); g.addColorStop(1, f.crashed ? C.flag : C.robot);
+      ctx.fillStyle = g; rr(-s, -s, 2 * s, 2 * s, s * 0.45); ctx.fill();
+      [-1, 1].forEach((side) => {
+        ctx.fillStyle = C.eye; ctx.beginPath(); ctx.arc(s * 0.35, side * s * 0.38, s * 0.26, 0, 7); ctx.fill();
+        ctx.fillStyle = C.pupil; ctx.beginPath(); ctx.arc(s * 0.45, side * s * 0.38, s * 0.12, 0, 7); ctx.fill();
+      });
+      ctx.fillStyle = C.star; ctx.beginPath(); ctx.arc(-s * 0.55, 0, s * 0.14, 0, 7); ctx.fill();
+      ctx.restore();
+    }
+    function drawSnake(f) {
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        ctx.fillStyle = (x + y) % 2 ? C.board : C["board-2"]; ctx.fillRect(x * cell, y * cell, cell, cell);
+      }
+      (level.walls || []).forEach(([x, y]) => {
+        ctx.fillStyle = C.wall; rr(x * cell + 1, y * cell + 1, cell - 2, cell - 2, cell * 0.2); ctx.fill();
+      });
+      if (f.food) {
+        const [fx, fy] = f.food, b = 1 + 0.07 * Math.sin(performance.now() / 180);
+        ctx.fillStyle = C.apple; ctx.beginPath(); ctx.arc((fx + 0.5) * cell, (fy + 0.55) * cell, cell * 0.32 * b, 0, 7); ctx.fill();
+        ctx.fillStyle = C.leaf; ctx.beginPath(); ctx.ellipse((fx + 0.62) * cell, (fy + 0.2) * cell, cell * 0.13, cell * 0.07, -0.6, 0, 7); ctx.fill();
+      }
+      const body = f.body, L = body.length;
+      for (let i = L - 1; i >= 0; i--) {
+        const [x, y] = body[i], pad = cell * (0.08 + 0.1 * (i / Math.max(1, L)));
+        ctx.globalAlpha = 1 - 0.35 * (i / Math.max(1, L));
+        ctx.fillStyle = i === 0 ? C["snake-head"] : C.snake;
+        rr(x * cell + pad, y * cell + pad, cell - 2 * pad, cell - 2 * pad, cell * 0.3); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      if (L) {
+        const [hx, hy] = body[0];
+        const [nx, ny] = L > 1 ? body[1] : [hx - 1, hy];
+        const dx = Math.sign(hx - nx), dy = Math.sign(hy - ny);
+        [-1, 1].forEach((side) => {
+          const ex = (hx + 0.5 + dx * 0.18 - dy * side * 0.2) * cell, ey = (hy + 0.5 + dy * 0.18 + dx * side * 0.2) * cell;
+          ctx.fillStyle = C.eye; ctx.beginPath(); ctx.arc(ex, ey, cell * 0.11, 0, 7); ctx.fill();
+          ctx.fillStyle = C.pupil; ctx.beginPath(); ctx.arc(ex + dx * cell * 0.04, ey + dy * cell * 0.04, cell * 0.055, 0, 7); ctx.fill();
+        });
+      }
+    }
+    let frames = null, idx = 0, t0 = 0, speed = 1, raf = 0, onDone = null, idle = null;
+    const step = () => (game === "robot" ? 330 : 95) / speed;
+    function draw(now) {
+      if (!canvas.isConnected) return;
+      ctx.clearRect(0, 0, cols * cell, rows * cell);
+      if (frames) {
+        let t = (now - t0) / step();
+        while (t >= 1 && idx < frames.length - 1) { idx++; t0 += step(); t -= 1; }
+        const f = frames[idx];
+        if (game === "robot") drawRobot(f, idx > 0 && idx < frames.length ? frames[idx - 1] : null, Math.min(1, t));
+        else drawSnake(f);
+        if (idx >= frames.length - 1 && t >= 1 && onDone) { const cb = onDone; onDone = null; cb(); }
+        if (cb2) cb2(f);
+      } else if (idle) {
+        game === "robot" ? drawRobot(idle, null, 1) : drawSnake(idle);
+      }
+      raf = requestAnimationFrame(draw);
+    }
+    let cb2 = null;
+    colors(); fit();
+    new MutationObserver(colors).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    window.addEventListener("resize", fit);
+    raf = requestAnimationFrame(draw);
+    return {
+      idle(f) { frames = null; idle = f; },
+      play(fr, done, tick) { frames = fr; idx = 0; t0 = performance.now(); onDone = done; cb2 = tick; },
+      speed(k) { speed = k; },
+      stop() { cancelAnimationFrame(raf); },
+    };
+  }
+  function arenaStart(game, level) {
+    if (game === "robot") {
+      let st = { x: 0, y: 0, dir: level.dir || "right", stars: [], crashed: false };
+      level.grid.forEach((row, y) => [...row].forEach((c, x) => {
+        if (c === "R") { st.x = x; st.y = y; }
+        if (c === "*") st.stars.push([x, y]);
+      }));
+      return st;
+    }
+    return { body: level.body, food: null, score: 0, dead: "" };
+  }
+
+  async function viewArena(t, src, rid) {
+    const A = t.arena, closed = t.status === "solved" || t.status === "revealed";
+    const key = `nq.code.${S.user}.${t.id}`;
+    const saved = localStorage.getItem(key);
+    const [goal, api_] = t.question.split("\n\n");
+    const apiHtml = esc(api_ || "").replace(/(\w+\([^)]*\))/g, "<code>$1</code>");
+    const scoreIco = A.game === "robot" ? ICON.star : ICON.apple;
+    const total = A.game === "robot" ? A.level.grid.join("").split("*").length - 1 : A.level.goal;
+    $view.innerHTML = `
+      <a class="btn btn-ghost btn-sm" href="${S.lastList}" style="text-decoration:none;margin-left:-10px">${ICON.back} К списку</a>
+      <div class="nq-task-h"><span class="chip chip-blue" style="text-transform:none;letter-spacing:0">${A.game === "robot" ? "Робот" : "Змейка"}</span><h2>${esc(t.title)}</h2><span id="t-status">${statusChip(t.status)}</span>
+        ${gamified() && t.xp ? `<span class="nq-stat xp" style="height:30px">${ICON.bolt}+${n(t.xp)}</span>` : ""}</div>
+      <div class="nq-arena" style="margin-top:12px">
+        <section class="card nq-stage" aria-label="Игровое поле">
+          <div class="nq-stage-top"><span class="nq-sub">${A.game === "robot" ? "Поле робота" : `Поле ${A.level.size[0]}×${A.level.size[1]}`}</span>
+            ${total ? `<span class="nq-score" style="color:var(--${A.game === "robot" ? "q-amber" : "q-apple"})">${scoreIco}<span id="ar-score">0</span>&nbsp;/ ${total}</span>` : ""}</div>
+          <div class="nq-canvas-box"><canvas id="ar-canvas" role="img" aria-label="Анимация: ${esc(goal)}"></canvas><div class="nq-overlay" id="ar-ov"></div></div>
+          <div class="nq-controls">
+            <button class="btn btn-go" type="button" id="ar-run">${ICON.play} Запустить</button>
+            <button class="btn btn-secondary btn-sm" type="button" id="ar-reset">${ICON.refresh} Сброс поля</button>
+            <span class="spacer"></span>
+            <div class="nq-speed" role="group" aria-label="Скорость">${[1, 2, 4].map((k) => `<button type="button" data-sp="${k}" class="${k === 1 ? "on" : ""}">×${k}</button>`).join("")}</div>
+          </div>
+          <div id="t-out" aria-live="polite"></div>
+        </section>
+        <section class="card">
+          <p class="nq-goal">${esc(goal)}</p>
+          <p class="nq-api">${apiHtml}</p>
+          <div class="nq-editor"><pre class="nq-gutter" id="ar-gutter" aria-hidden="true"></pre>
+            <textarea id="ar-code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Ваш код на Python">${esc(saved || t.code)}</textarea></div>
+          <div class="row" style="margin-top:8px;justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <span class="nq-hint-k">Ctrl+Enter — запустить · Tab — отступ 4 пробела</span>
+            <div class="row" style="gap:6px">
+              <button class="btn btn-ghost btn-sm" type="button" id="ar-restore">Вернуть заготовку</button>
+              ${closed ? "" : '<button class="btn btn-ghost btn-sm" type="button" id="btn-giveup">Показать решение</button>'}</div>
+          </div>
+          <div id="ar-log"></div>
+          <div id="t-confirm"></div>
+          <div id="ar-sol"></div>
+        </section>
+      </div>`;
+    const $code = document.getElementById("ar-code"), $gut = document.getElementById("ar-gutter");
+    const $out = document.getElementById("t-out"), $log = document.getElementById("ar-log"), $ov = document.getElementById("ar-ov");
+    const $run = document.getElementById("ar-run"), $score = document.getElementById("ar-score");
+    const painter = arenaPainter(document.getElementById("ar-canvas"), A.game, A.level);
+    const start = arenaStart(A.game, A.level);
+    painter.idle(start);
+    const gutter = () => { $gut.textContent = Array.from({ length: $code.value.split("\n").length }, (_, i) => i + 1).join("\n"); $gut.scrollTop = $code.scrollTop; };
+    gutter();
+    $code.addEventListener("scroll", () => { $gut.scrollTop = $code.scrollTop; });
+    $code.addEventListener("input", () => { gutter(); localStorage.setItem(key, $code.value); });
+    $code.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); document.execCommand("insertText", false, "    "); }
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $run.click(); }
+    });
+    $view.querySelectorAll("[data-sp]").forEach((b) => b.onclick = () => {
+      $view.querySelectorAll("[data-sp]").forEach((x) => x.classList.toggle("on", x === b)); painter.speed(+b.dataset.sp);
+    });
+    document.getElementById("ar-reset").onclick = () => { painter.idle(start); $ov.innerHTML = ""; if ($score) $score.textContent = "0"; };
+    document.getElementById("ar-restore").onclick = () => { $code.value = t.code; localStorage.removeItem(key); gutter(); };
+    let state = t.status;
+    $run.onclick = async () => {
+      $run.disabled = true; $ov.innerHTML = ""; $out.innerHTML = ""; $log.innerHTML = "";
+      let r;
+      try { r = await api(`/api/tasks/${enc(t.id)}/run`, { code: $code.value }); }
+      catch (e) { $run.disabled = false; $out.innerHTML = `<div class="toast nq-result error" role="alert">Не удалось запустить: ${esc(e.message)}</div>`; return; }
+      if (r.log) $log.innerHTML = `<div class="nq-log" aria-label="Вывод print">${esc(r.log)}</div>`;
+      if (r.error) $log.insertAdjacentHTML("beforeend", `<div class="nq-log err" role="alert">${esc(r.error)}</div>`);
+      painter.play(r.frames, async () => {
+        $run.disabled = false;
+        $ov.innerHTML = `<div class="${r.ok ? "win" : "fail"}">${esc(r.ok ? "Уровень пройден!" : r.message)}</div>`;
+        if (!r.ok) {
+          $out.innerHTML = `<div class="toast nq-result error nq-pop" role="status">${esc(r.message)}. Поправьте код и запустите снова: неудачные запуски опыт не уменьшают.</div>`;
+          return;
+        }
+        if (state === "solved" || state === "revealed") {
+          $out.innerHTML = `<div class="toast success nq-result nq-pop" role="status">${esc(r.message)}. Задача уже закрыта, опыт не начисляется.</div>`;
+          return;
+        }
+        try {
+          const a = await api(`/api/tasks/${enc(t.id)}/answer`, { user_id: S.user, answer: $code.value, source: src });
+          if (!a.correct) throw new Error("проверка не прошла");
+          state = "solved";
+          document.getElementById("t-status").innerHTML = statusChip("solved");
+          const gb = document.getElementById("btn-giveup"); if (gb) gb.remove();
+          const res = a.result, extras = [];
+          if (res.level_up) extras.push(`<span class="chip chip-blue">Новый уровень: ${res.level}</span>`);
+          res.new_badges.forEach((b) => extras.push(`<span class="chip chip-green">Значок «${esc(b.title)}»</span>`));
+          $out.innerHTML = `<div class="toast success nq-result nq-pop" role="status"><b>${esc(r.message)}!</b>${gamified() ? ` +${n(res.xp_gained)} XP, всего ${n(res.xp_total)} XP.` : ""}
+            ${extras.length && gamified() ? `<div class="row">${extras.join("")}</div>` : ""}
+            <div class="row"><a class="btn btn-primary btn-sm" href="#/task/${res.next_task}?src=recommended" style="text-decoration:none">Следующий уровень ${ICON.next}</a></div></div>`;
+          loadProfile(true).catch(() => {});
+        } catch (e) {
+          $out.innerHTML = `<div class="toast nq-result error" role="alert">Не удалось засчитать решение: ${esc(e.message)}</div>`;
+        }
+      }, (f) => { if ($score) $score.textContent = A.game === "robot" ? total - (f.stars || []).length : f.score; });
+    };
+    const showSol = (code, why) => {
+      document.getElementById("ar-sol").innerHTML = `<div style="margin-top:14px"><div class="nq-sub" style="margin-bottom:6px">${why}</div>
+        <pre class="nq-code"><code>${highlight(code)}</code></pre>
+        <button class="btn btn-secondary btn-sm" type="button" id="ar-use" style="margin-top:8px">Вставить в редактор</button>
+        ${t.explanation ? `<div class="nq-explain">${esc(t.explanation)}</div>` : ""}</div>`;
+      document.getElementById("ar-use").onclick = () => { $code.value = code; gutter(); $code.focus(); };
+    };
+    if (closed && t.answer) showSol(t.answer, t.status === "solved" ? "Уровень пройден. Эталонное решение:" : "Эталонное решение:");
+    const $gu = document.getElementById("btn-giveup");
+    if ($gu) $gu.onclick = () => {
+      const $c = document.getElementById("t-confirm");
+      $c.innerHTML = `<div class="wx-panel nq-confirm" style="margin-top:12px" role="group" aria-label="Подтверждение">
+        <p>Показать решение? ${gamified() ? "Опыт за уровень начислить уже не получится" : "Задача будет закрыта"}.</p>
+        <div class="row"><button class="btn btn-secondary btn-sm" type="button" data-no>Ещё попробую</button>
+        <button class="btn btn-danger btn-sm" type="button" data-yes>Показать решение</button></div></div>`;
+      $c.querySelector("[data-no]").onclick = () => { $c.innerHTML = ""; };
+      $c.querySelector("[data-yes]").onclick = async (ev) => {
+        ev.target.disabled = true;
+        try {
+          const r = await api(`/api/tasks/${enc(t.id)}/give-up`, { user_id: S.user, source: src });
+          $c.innerHTML = ""; $gu.remove(); state = "revealed";
+          document.getElementById("t-status").innerHTML = statusChip("revealed");
+          showSol(r.answer, "Эталонное решение:");
+          loadProfile(true).catch(() => {});
+        } catch (err) { ev.target.disabled = false; $c.insertAdjacentHTML("beforeend", `<div class="toast error" role="alert">${esc(err.message)}</div>`); }
+      };
+    };
+  }
+
   // ---------- вкладка «Рейтинг» ----------
   async function viewLeaderboard(params, rid) {
     const page = Math.max(1, +params.get("page") || 1);
@@ -556,13 +857,13 @@
       const p = S.profile;
       document.getElementById("lb-me").textContent = p.rank ? `Вы на ${p.rank}-м месте из ${p.users_total}` : "Решите первую задачу, чтобы попасть в рейтинг";
       if (!data.items.length) {
-        $lb.innerHTML = emptyBlock("В рейтинге пока никого", "Он появится после первых решённых задач",
+        $lb.innerHTML = emptyArt("В рейтинге пока никого", "Решите первую задачу и займите первое место",
           '<a class="btn btn-secondary btn-sm" href="#/tasks" style="text-decoration:none">К заданиям</a>');
         return;
       }
       $lb.innerHTML = `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Место</th><th>Студент</th><th>Уровень</th><th class="right">Опыт</th></tr></thead>
         <tbody>${data.items.map((r) => `<tr class="${r.user_id === S.user ? "nq-me" : ""}">
-          <td><span class="nq-rank${r.rank <= 3 ? " top" : ""}">${r.rank}</span></td>
+          <td>${medal(r.rank)}</td>
           <td>${esc(r.user_id)}${r.user_id === S.user ? ' <span class="chip chip-blue">Вы</span>' : ""}</td>
           <td><span class="nq-lvl">${r.level}</span></td>
           <td class="right num">${n(r.xp)} XP</td></tr>`).join("")}</tbody></table></div>
@@ -573,11 +874,15 @@
   }
 
   // ---------- вкладка «Личный кабинет» ----------
+  const medal = (rank) => rank <= 3 ? `<span class="nq-medal m${rank}">${rank}</span>` : `<span class="nq-rank">${rank}</span>`;
   const ROLE = { student: "Студент", teacher: "Преподаватель", admin: "Администратор" };
   function personCard(p) {
     const name = p.name || p.user_id;
     const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-    return `<div class="card" style="margin-bottom:12px"><div class="nq-person">
+    return `<div class="card nq-profile"><div class="nq-profile-cover"><svg viewBox="0 0 180 80" aria-hidden="true">
+      <circle class="g1" cx="140" cy="40" r="36"/><circle class="g1" cx="60" cy="70" r="22"/>
+      <path class="st" d="M100 12l2.6 5.3 5.9.7-4.3 4 1.1 5.8-5.3-2.9-5.3 2.9 1.1-5.8-4.3-4 5.9-.7z"/><circle class="st" cx="170" cy="14" r="3"/></svg></div>
+      <div class="nq-person">
       <div class="nq-avatar" aria-hidden="true">${esc(initials || "?")}</div>
       <div class="grow"><div class="nq-person-name">${esc(name)}</div>
         <div class="nq-sub">${esc(p.user_id)}${p.email ? " · " + esc(p.email) : ""}</div>
@@ -631,19 +936,19 @@
     if (rid !== S.renderId) return;
     const span = p.level_to - p.level_from, done = p.xp - p.level_from;
     const earned = p.badges.filter((b) => b.earned).length;
-    $view.innerHTML = `${personCard(p)}${coursesCard(p)}
+    const tile = (ico, cls, value, label) => `<div class="card nq-tile"><span class="nq-kpi-ico ${cls}">${ico}</span><div><b>${value}</b><span>${label}</span></div></div>`;
+    $view.innerHTML = `${personCard(p)}
+      <div class="nq-tiles">
+        ${p.gamified ? tile(ICON.gem, "", `${p.level} <small class="muted" style="font-size:var(--fs-2);font-weight:500">ур.</small>`, `${n(p.xp)} XP · до следующего ${n(p.level_to - p.xp)}`) : ""}
+        ${tile(ICON.check, "green", `${p.solved} <small class="muted" style="font-size:var(--fs-2);font-weight:500">из ${p.total_tasks}</small>`, "задач решено")}
+        ${tile(ICON.target, "sky", p.first_try, "с первой попытки")}
+        ${gamified() ? tile(ICON.fire, "warm", p.streak, plural(p.streak, "день подряд", "дня подряд", "дней подряд")) : tile(ICON.book, "warm", p.revealed, "ответ показан")}
+      </div>
+      ${p.gamified ? `<div class="card" style="margin-bottom:16px"><div class="card-h">Уровень ${p.level}<span class="muted num" style="text-transform:none;letter-spacing:0">${n(p.xp)} XP</span></div>
+        <div class="nq-bar wide" style="margin:4px 0 8px"><span style="width:${span > 0 ? Math.min(100, done / span * 100) : 100}%"></span></div>
+        <div class="nq-sub">До ${p.level + 1}-го уровня осталось ${n(p.level_to - p.xp)} XP. Опыт даётся за каждую решённую задачу, больше за сложные и с первой попытки.</div></div>` : ""}
+      ${coursesCard(p)}
       <div class="nq-grid">
-        ${p.gamified ? `<div class="card"><div class="card-h">Уровень</div>
-          <div class="row" style="align-items:baseline;gap:10px"><span class="nq-big">${p.level}</span><span class="muted num">${n(p.xp)} XP</span></div>
-          <div class="nq-bar wide" style="margin:12px 0 8px"><span style="width:${span > 0 ? Math.min(100, done / span * 100) : 100}%"></span></div>
-          <div class="nq-sub">До ${p.level + 1}-го уровня ${n(p.level_to - p.xp)} XP</div></div>` : ""}
-        <div class="card"><div class="card-h">Задачи</div>
-          <dl class="nq-facts" style="margin:0">
-            <dt>Решено</dt><dd>${p.solved} из ${p.total_tasks}</dd>
-            <dt>С первой попытки</dt><dd>${p.first_try}</dd>
-            <dt>Ответ показан</dt><dd>${p.revealed}</dd>
-            <dt>Серия дней</dt><dd>${p.streak}</dd>
-          </dl></div>
         ${p.adaptive ? `<div class="card"><div class="card-h">Рейтинг навыка <span class="chip chip-gray" style="text-transform:none;letter-spacing:0">θ = ${p.theta.toFixed(2)}</span></div>
           ${spark(trend.items)}
           <div class="nq-sub">Пунктир: стартовый уровень 0. Задания подбираются так, чтобы шанс решить был около 70 %.</div></div>` : ""}
@@ -659,8 +964,8 @@
     $view.querySelectorAll("[data-course]").forEach((a) => a.onclick = () => setCourse(a.dataset.course));
     const $h = document.getElementById("hist");
     if (!hist.items.length) {
-      $h.innerHTML = emptyBlock("История пуста", "Здесь появятся решённые и закрытые задачи",
-        '<a class="btn btn-secondary btn-sm" href="#/tasks" style="text-decoration:none">К заданиям</a>');
+      $h.innerHTML = emptyArt("Ваша история начинается здесь", "Решите первую задачу: здесь появятся решения, опыт и попытки",
+        '<a class="btn btn-primary btn-sm" href="#/home" style="text-decoration:none">Решить первую задачу</a>');
       return;
     }
     const dt = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -789,7 +1094,7 @@
 
   // ---------- вкладка «Курсы» (преподаватель и администратор) ----------
   const SOURCE = { builtin: ["chip-gray", "Встроенный"], manual: ["chip-gray", "Вручную"], syllabus: ["chip-blue", "Из силлабуса"] };
-  const KIND_SHORT = { output: "Вывод кода", choice: "Выбор", short: "Короткий ответ" };
+  const KIND_SHORT = { output: "Вывод кода", choice: "Выбор", short: "Короткий ответ", arena: "Код-арена" };
   const statusChipCourse = (st) => st === "published" ? '<span class="chip chip-green">Опубликован</span>' : '<span class="chip chip-amber">Черновик</span>';
   const backLink = (href, text) => `<a class="btn btn-ghost btn-sm" href="${href}" style="text-decoration:none;margin-left:-10px">${ICON.back} ${text}</a>`;
 
@@ -1104,21 +1409,37 @@
   }
   function ring(done, goal) {
     const r = 30, c = 2 * Math.PI * r, k = Math.min(1, done / goal);
-    return `<svg class="nq-ring" viewBox="0 0 76 76" role="img" aria-label="Цель дня: ${Math.min(done, goal)} из ${goal}">
+    return `<svg class="nq-ring${k >= 1 ? " done" : ""}" viewBox="0 0 76 76" role="img" aria-label="Цель дня: ${Math.min(done, goal)} из ${goal}">
       <circle cx="38" cy="38" r="${r}" class="bg"/><circle cx="38" cy="38" r="${r}" class="fg" stroke-dasharray="${(c * k).toFixed(1)} ${c.toFixed(1)}"/>
       <text x="38" y="43" text-anchor="middle">${Math.min(done, goal)}/${goal}</text></svg>`;
   }
 
+  function weekStrip(days) {
+    const max = Math.max(1, ...days.map((d) => d.solved));
+    return `<a class="nq-week" href="#/analytics" title="Подробнее в аналитике">
+      ${days.map((d, i) => `<span class="nq-week-d${i === days.length - 1 ? " today" : ""}"><span class="nq-week-bar"><span style="height:${d.solved ? Math.max(12, (d.solved / max) * 100) : 0}%"></span></span>
+        <span class="nq-week-l">${fmtWd.format(new Date(d.date))}</span><span class="nq-week-n num">${d.solved || ""}</span></span>`).join("")}
+      </a>`;
+  }
+  const HERO_ART = `<svg class="nq-hero-art" viewBox="0 0 250 200" aria-hidden="true">
+    <circle class="g1" cx="190" cy="120" r="78"/><circle class="g2" cx="210" cy="60" r="26"/>
+    <rect class="g2" x="70" y="96" width="120" height="78" rx="16" transform="rotate(-8 130 135)"/>
+    <text class="tx" x="92" y="150" transform="rotate(-8 130 135)">{ }</text>
+    <path class="st" d="M60 40l4 8.4 9.2 1.1-6.8 6.3 1.8 9.1L60 60.4l-8.2 4.5 1.8-9.1-6.8-6.3 9.2-1.1z"/>
+    <circle class="st" cx="230" cy="20" r="5"/><circle class="st" cx="40" cy="120" r="4"/></svg>`;
+  const courseIcon = (c) => c.id === "arena" ? ICON.joy : c.id === "python" ? ICON.code : ICON.book;
+  const coverClass = (c, i) => c.id === "python" ? "" : c.id === "arena" ? "c1" : "c" + (2 + (i % 3));
   async function viewHome(params, rid) {
     $view.innerHTML = loading("главную");
-    let p, courses, hist, next, lb;
+    let p, courses, hist, next, lb, an;
     try {
       [p, courses, hist] = await Promise.all([loadProfile(true), loadCourses(true), api(`/api/users/${enc(S.user)}/history?page=1&size=50`)]);
       const cur = courses.find((c) => c.id === S.course) || courses[0];
       const rec = await api(`/api/recommend?user=${enc(S.user)}&course=${enc(cur.id)}`).catch(() => null);
-      [next, lb] = await Promise.all([
+      [next, lb, an] = await Promise.all([
         rec ? api(`/api/tasks/${enc(rec.task_id)}?user=${enc(S.user)}`).then((t) => ({ ...t, src: rec.source })).catch(() => null) : null,
         p.gamified ? api(`/api/leaderboard?page=1&size=5&condition=${p.condition}`) : null,
+        api(`/api/analytics?user=${enc(S.user)}&course=${enc(cur.id)}`).catch(() => null),
       ]);
     } catch (e) { if (rid === S.renderId) errorBlock($view, "главную", e, () => viewHome(params, rid)); return; }
     if (rid !== S.renderId) return;
@@ -1134,7 +1455,7 @@
 
     $view.innerHTML = `<div class="nq-home">
       <div class="nq-stack" style="min-width:0">
-        <section class="card nq-hero" aria-labelledby="h-cont">
+        <section class="card nq-hero" aria-labelledby="h-cont">${HERO_ART}
           <div class="nq-hero-top"><span class="chip chip-blue" style="text-transform:none;letter-spacing:0">${esc(cur.title)}</span>
             <span class="muted num">Решено ${cp.solved} из ${cp.total} · ${pctOf(cp)} %</span></div>
           <div class="nq-bar wide" style="margin:10px 0 18px"><span style="width:${pctOf(cp)}%"></span></div>
@@ -1150,11 +1471,13 @@
 
         <section aria-labelledby="h-courses">
           <div class="nq-sec-h"><h2 id="h-courses">Мои курсы</h2><span class="muted">${courses.length} ${plural(courses.length, "курс", "курса", "курсов")}</span></div>
-          <div class="nq-course-grid">${courses.map((c) => {
+          <div class="nq-course-grid">${courses.map((c, i) => {
             const pr = prog[c.id] || { solved: 0, total: c.tasks };
             const on = c.id === cur.id;
             return `<article class="card nq-course${on ? " current" : ""}">
-              <div class="nq-course-ic" aria-hidden="true">${esc((c.title || "?").trim().slice(0, 2))}</div>
+              <div class="nq-course-cover ${coverClass(c, i)}"><div class="nq-course-ic" aria-hidden="true">${courseIcon(c)}</div>
+                <span class="chip">${c.tasks} ${plural(c.tasks, "задача", "задачи", "задач")}</span></div>
+              <div class="nq-course-body">
               <h3>${esc(c.title)}</h3>
               <p class="nq-clamp muted">${esc(c.description || "")}</p>
               <div class="nq-topics">${(c.topics || []).slice(0, 3).map((t) => `<span class="chip chip-gray" style="text-transform:none;letter-spacing:0">${esc(t)}</span>`).join("")}</div>
@@ -1162,12 +1485,14 @@
                 <div style="flex:1;min-width:0"><div class="nq-bar wide"><span style="width:${pctOf(pr)}%"></span></div>
                   <div class="nq-sub num" style="margin-top:6px">${pr.solved} из ${pr.total} · ${pctOf(pr)} %</div></div>
                 <button class="btn ${on ? "btn-secondary" : "btn-primary"} btn-sm" type="button" data-open="${esc(c.id)}">${on ? "Открыть" : pr.solved ? "Продолжить" : "Начать"}</button>
-              </div></article>`;
+              </div></div></article>`;
           }).join("")}</div>
         </section>
       </div>
 
       <aside class="nq-stack">
+        ${cur.id !== "arena" && courses.some((c) => c.id === "arena") && !(prog.arena && prog.arena.solved) ? `<a class="nq-promo" href="#/tasks" data-open-promo="arena">${ICON.joy}
+          <div><b>Новое: Код-арена</b><span>Пишите код, который ведёт робота по лабиринту и управляет змейкой</span></div></a>` : ""}
         ${p.gamified ? `<section class="card"><div class="card-h">Сегодня</div>
           <div class="nq-today">${ring(doneToday, DAILY_GOAL)}
             <div><div class="nq-today-t">${doneToday >= DAILY_GOAL ? "Цель дня выполнена" : `Цель дня: ${DAILY_GOAL} ${plural(DAILY_GOAL, "задача", "задачи", "задач")}`}</div>
@@ -1175,6 +1500,7 @@
           <div class="nq-lvl-row"><span class="nq-lvl">${p.level}</span>
             <div style="flex:1"><div class="nq-bar wide"><span style="width:${span > 0 ? Math.min(100, ((p.xp - p.level_from) / span) * 100) : 100}%"></span></div>
             <div class="nq-sub num" style="margin-top:6px">${n(p.xp)} XP · до ${p.level + 1}-го уровня ${n(p.level_to - p.xp)} XP</div></div></div>
+          ${an ? weekStrip(an.daily.slice(-7)) : ""}
           ${nextBadge ? `<div class="nq-next-badge"><span class="nq-badge-ic" aria-hidden="true">${esc(nextBadge.mark)}</span>
             <div><div class="nq-badge-t">Следующий значок: ${esc(nextBadge.title)}</div><div class="nq-badge-s">${esc(nextBadge.hint)}</div></div></div>` : ""}
         </section>` : `<section class="card"><div class="card-h">Сегодня</div>
@@ -1183,7 +1509,7 @@
         ${lb ? `<section class="card card-table"><div class="list-filters spread"><span class="card-h" style="border:0;margin:0;padding:0">Рейтинг</span>
             <a href="#/leaderboard" class="muted" style="font-size:var(--fs-2)">Весь рейтинг</a></div>
           ${lb.items.length ? `<ol class="nq-lb">${lb.items.map((r) => `<li class="${r.user_id === S.user ? "me" : ""}">
-            <span class="nq-rank${r.rank <= 3 ? " top" : ""}">${r.rank}</span><span class="nq-lb-name">${esc(r.user_id)}${r.user_id === S.user ? " · вы" : ""}</span>
+            ${medal(r.rank)}<span class="nq-lb-name">${esc(r.user_id)}${r.user_id === S.user ? " · вы" : ""}</span>
             <span class="num muted">${n(r.xp)} XP</span></li>`).join("")}</ol>
             ${p.rank && p.rank > 5 ? `<div class="nq-sub" style="padding:0 18px 14px">Вы на ${p.rank}-м месте из ${p.users_total}</div>` : ""}`
           : `<div class="nq-sub" style="padding:0 18px 16px">Рейтинг появится после первых решённых задач</div>`}</section>` : ""}
@@ -1196,6 +1522,135 @@
       </aside>
     </div>`;
     $view.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => { setCourse(b.dataset.open); go("#/tasks"); });
+    $view.querySelectorAll("[data-open-promo]").forEach((a) => a.onclick = () => setCourse(a.dataset.openPromo));
+  }
+
+  // ---------- «Аналитика»: личная и по группе ----------
+  const fmtDay = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
+  const fmtWd = new Intl.DateTimeFormat("ru-RU", { weekday: "short" });
+  function delta(cur, prev) {
+    if (!prev) return cur ? '<span class="nq-delta up">новое</span>' : "";
+    const d = Math.round(((cur - prev) / prev) * 100);
+    return `<span class="nq-delta ${d >= 0 ? "up" : "down"}">${d >= 0 ? "+" : "−"}${Math.abs(d)} %</span>`;
+  }
+  function kpi(label, value, sub, ico, cls) {
+    return `<div class="card nq-kpi"><span class="nq-kpi-ico ${cls || ""}">${ico || ICON.bolt}</span><div class="nq-kpi-l">${label}</div><div class="nq-kpi-v num">${value}</div><div class="nq-sub">${sub || "&nbsp;"}</div></div>`;
+  }
+  // столбики по дням; key — что рисуем, unit — подпись
+  function bars(rows, key, unit, label) {
+    const W = 480, H = 170, P = 20, max = Math.max(1, ...rows.map((r) => r[key]));
+    const bw = (W - 2 * P) / rows.length;
+    const total = rows.reduce((s, r) => s + r[key], 0);
+    const empty = total ? "" : `<div class="nq-chart-empty">Пока пусто. Решите задачу, и здесь вырастет первый столбик</div>`;
+    return `<div class="nq-chart-wrap">${empty}<svg class="nq-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}: всего ${total} ${unit} за ${rows.length} дней">
+      <line class="ax" x1="${P}" x2="${W - P}" y1="${H - P}" y2="${H - P}"/>
+      ${total ? `<text x="${P}" y="12" class="lbl">${n(max)} ${unit}</text>` : ""}
+      ${rows.map((r, i) => {
+        const h = (r[key] / max) * (H - 2 * P - 6), x = P + i * bw + 2, y = H - P - h;
+        const d = new Date(r.date), last = i === rows.length - 1;
+        return `<rect class="${last ? "today" : ""}${r[key] ? "" : " zero"}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(2, bw - 4).toFixed(1)}" height="${Math.max(r[key] ? 2 : 1, h).toFixed(1)}" rx="3"><title>${fmtDay.format(d)}: ${n(r[key])} ${unit}</title></rect>
+          ${(rows.length - 1 - i) % 7 === 0 ? `<text x="${(x + bw / 2 - 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="lbl">${last ? "сегодня" : fmtDay.format(d)}</text>` : ""}`;
+      }).join("")}</svg></div>`;
+  }
+  // календарь активности: 12 недель, строки — дни недели (пн…вс)
+  function heatmap(rows) {
+    const cells = rows.slice(-84), C = 16, G = 4;
+    const first = new Date(cells[0].date), pad = (first.getDay() + 6) % 7;
+    const all = Array(pad).fill(null).concat(cells);
+    const cols = Math.ceil(all.length / 7), max = Math.max(1, ...cells.map((r) => r.events));
+    const lvl = (v) => (!v ? 0 : v <= max * 0.25 ? 1 : v <= max * 0.5 ? 2 : v <= max * 0.75 ? 3 : 4);
+    const W = 26 + cols * (C + G), H = 7 * (C + G);
+    return `<svg class="nq-heat" width="${W}" height="${H + 4}" viewBox="0 0 ${W} ${H + 4}" role="img" aria-label="Активность за 12 недель: ${cells.filter((r) => r.events).length} активных дней">
+      ${["пн", "ср", "пт"].map((d, i) => `<text x="0" y="${(i * 2) * (C + G) + C - 2}" class="lbl">${d}</text>`).join("")}
+      ${all.map((r, i) => r ? `<rect x="${26 + Math.floor(i / 7) * (C + G)}" y="${(i % 7) * (C + G)}" width="${C}" height="${C}" rx="3" class="h${lvl(r.events)}"><title>${fmtDay.format(new Date(r.date))}: ${r.events ? `${r.events} ${plural(r.events, "задача", "задачи", "задач")}` : "нет активности"}</title></rect>` : "").join("")}
+    </svg>
+    <div class="nq-heat-legend nq-sub">меньше ${[0, 1, 2, 3, 4].map((k) => `<span class="h${k}"></span>`).join("")} больше</div>`;
+  }
+  function topicBars(topics) {
+    return `<div class="nq-topic-list">${topics.map((t) => {
+      const s = (t.solved / t.total) * 100, r = (t.revealed / t.total) * 100;
+      return `<div class="nq-topic-row"><div class="nq-topic-name">${esc(t.topic)}</div>
+        <div class="nq-stack-bar" role="img" aria-label="${esc(t.topic)}: решено ${t.solved} из ${t.total}"><span class="ok" style="width:${s}%"></span><span class="rv" style="width:${r}%"></span></div>
+        <div class="num muted nq-topic-n">${t.solved}/${t.total}</div></div>`;
+    }).join("")}</div>
+    <div class="nq-legend nq-sub"><span><i class="ok"></i>решено</span><span><i class="rv"></i>ответ показан</span><span><i></i>не решено</span></div>`;
+  }
+
+  async function viewAnalytics(params, rid) {
+    const scope = isStaff() && params.get("scope") === "group" ? "group" : "me";
+    const courses = await loadCourses();
+    if (rid !== S.renderId) return;
+    const course = params.get("course") || S.course;
+    const here = (over) => hashWith("#/analytics", { scope: scope === "group" ? "group" : "", course: course === "python" ? "" : course, ...over });
+    $view.innerHTML = `<div class="nq-course-pick">
+        ${isStaff() ? `<div class="filter-pills" role="group" aria-label="Чья аналитика">
+          <a class="filter-pill${scope === "me" ? " active" : ""}" href="${here({ scope: "" })}" style="text-decoration:none">Моя</a>
+          <a class="filter-pill${scope === "group" ? " active" : ""}" href="${here({ scope: "group" })}" style="text-decoration:none">Группа</a></div>` : ""}
+        ${courses.length > 1 ? `<label for="a-course" class="muted">Курс</label><select class="select" id="a-course">${courses.map((c) => `<option value="${esc(c.id)}"${c.id === course ? " selected" : ""}>${esc(c.title)}</option>`).join("")}</select>` : ""}
+      </div><div id="a-body">${loading("аналитику")}</div>`;
+    const sel = document.getElementById("a-course");
+    if (sel) sel.onchange = () => go(here({ course: sel.value }));
+    const $b = document.getElementById("a-body");
+    const load = async () => {
+      let d;
+      try {
+        d = scope === "group" ? await api(`/api/teacher/analytics?course=${enc(course)}`)
+          : await api(`/api/analytics?user=${enc(S.user)}&course=${enc(course)}`);
+      } catch (e) { if (rid === S.renderId) errorBlock($b, "аналитику", e, load); return; }
+      if (rid !== S.renderId) return;
+      $b.innerHTML = scope === "group" ? groupAnalytics(d) : myAnalytics(d);
+    };
+    await load();
+  }
+
+  function myAnalytics(d) {
+    const k = d.kpi, g = gamified();
+    const key = g ? "xp" : "solved", unit = g ? "XP" : "задач";
+    return `<div class="nq-kpis">
+        ${g ? kpi("Опыт за 7 дней", n(k.xp_7d) + " XP", (k.xp_7d || k.xp_prev_7d) ? delta(k.xp_7d, k.xp_prev_7d) + " к прошлой неделе" : "Начните неделю с одной задачи", ICON.bolt, "amber") : ""}
+        ${kpi("Решено за 7 дней", n(k.solved_7d), (k.solved_7d || k.solved_prev_7d) ? delta(k.solved_7d, k.solved_prev_7d) + " к прошлой неделе" : "Цель: 3 задачи в день", ICON.check, "green")}
+        ${kpi("Активных дней", `${k.active_days_28} <small>из 28</small>`, k.active_days_28 >= 12 ? "Отличная регулярность" : "Хватит 10 минут в день", ICON.cal, "warm")}
+        ${kpi("С первой попытки", k.first_try_rate == null ? "—" : pct(k.first_try_rate), k.avg_attempts ? `в среднем ${String(k.avg_attempts).replace(".", ",")} попытки на задачу` : "Точность появится после решений", ICON.target, "sky")}
+      </div>
+      <div class="nq-an-grid">
+        <div class="card"><div class="card-h">${g ? "Опыт по дням" : "Решено по дням"} <span class="muted num" style="text-transform:none;letter-spacing:0">28 дней</span></div>${bars(d.daily.slice(-28), key, unit, g ? "Опыт по дням" : "Решено по дням")}</div>
+        <div class="card"><div class="card-h">Календарь активности</div>${heatmap(d.daily)}</div>
+        <div class="card"><div class="card-h">Освоение тем</div>${d.topics.length ? topicBars(d.topics) : emptyBlock("Нет тем", "")}</div>
+        ${adaptiveUi() ? `<div class="card"><div class="card-h">Рейтинг навыка θ</div>${spark(d.theta.slice().reverse())}
+          <div class="nq-sub">Растёт, когда вы решаете задачи сложнее своего уровня. Пунктир: стартовый уровень.</div></div>` : ""}
+      </div>`;
+  }
+
+  function groupAnalytics(d) {
+    const rates = d.tasks.filter((t) => t.solve_rate != null);
+    const avg = rates.length ? rates.reduce((s, t) => s + t.solve_rate, 0) / rates.length : null;
+    const KS = { output: "Вывод кода", choice: "Выбор", short: "Ответ", arena: "Арена" };
+    return `<div class="nq-kpis">
+        ${kpi("Студентов", n(d.students), "в рейтинге курса", ICON.users, "")}
+        ${kpi("Активны за 7 дней", n(d.active_7d), d.students ? pct(d.active_7d / d.students) + " группы" : "", ICON.fire, "warm")}
+        ${kpi("Задач закрыто за 7 дней", n(d.events_7d), "решено или ответ показан", ICON.check, "green")}
+        ${kpi("Средняя доля решений", avg == null ? "—" : pct(avg), "по задачам курса", ICON.target, "sky")}
+      </div>
+      <div class="nq-an-grid">
+        <div class="card"><div class="card-h">Активные студенты по дням <span class="muted num" style="text-transform:none;letter-spacing:0">28 дней</span></div>${bars(d.daily, "active", "чел.", "Активные студенты по дням")}</div>
+        <div class="card"><div class="card-h">Доля решений по темам</div>
+          <div class="nq-topic-list">${d.topics.map((t) => `<div class="nq-topic-row"><div class="nq-topic-name">${esc(t.topic)}</div>
+            <div class="nq-stack-bar"><span class="${t.solve_rate != null && t.solve_rate < 0.6 ? "warn" : "ok"}" style="width:${(t.solve_rate || 0) * 100}%"></span></div>
+            <div class="num muted nq-topic-n">${t.solve_rate == null ? "—" : pct(t.solve_rate)}</div></div>`).join("")}</div>
+          <div class="nq-sub" style="margin-top:10px">Красным отмечены темы, где решают меньше 60 %: их стоит разобрать на занятии.</div></div>
+      </div>
+      <div class="card card-table"><div class="list-filters spread"><span class="card-h" style="border:0;margin:0;padding:0">Самые трудные задачи</span>
+        <span class="nq-sub">по доле решений и числу попыток</span></div>
+        ${d.hardest.length ? `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Задача</th><th class="nq-hide-sm">Тип</th>
+          <th class="right">Решили</th><th class="right nq-hide-sm">Сдались</th><th class="right nq-hide-sm">Попыток</th><th class="right nq-hide-sm" title="Сложность по Эло: исходная → по ответам студентов">Сложность</th></tr></thead>
+          <tbody>${d.hardest.map((t) => `<tr><td><span class="nq-title">${esc(t.title)}</span><div class="nq-sub">${esc(t.topic)} · ${t.students} ${plural(t.students, "студент", "студента", "студентов")}</div></td>
+            <td class="nq-hide-sm"><span class="chip chip-gray">${KS[t.kind] || t.kind}</span></td>
+            <td class="right num"><span class="chip ${t.solve_rate < 0.5 ? "chip-red" : t.solve_rate < 0.8 ? "chip-amber" : "chip-green"}">${pct(t.solve_rate)}</span></td>
+            <td class="right num nq-hide-sm">${t.gave_up}</td>
+            <td class="right num nq-hide-sm">${t.avg_attempts == null ? "—" : String(t.avg_attempts).replace(".", ",")}</td>
+            <td class="right num nq-hide-sm">${t.initial.toFixed(1).replace(".", ",")} → ${t.difficulty.toFixed(1).replace(".", ",")}</td></tr>`).join("")}</tbody></table></div>`
+        : emptyBlock("Пока нет данных", "Таблица появится, когда студенты начнут решать задачи курса")}
+      </div>`;
   }
 
   // ---------- маршрутизация ----------
@@ -1236,6 +1691,7 @@
     if (view === "task" && id) return viewTask(id, rid, params);
     if (view === "leaderboard" && S.profile.gamified) return viewLeaderboard(params, rid);
     if (view === "cabinet") return viewCabinet(params, rid);
+    if (view === "analytics") return viewAnalytics(params, rid);
     if (view === "tasks") return viewTasks(params, rid);
     return viewHome(params, rid);
   }

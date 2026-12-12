@@ -29,7 +29,7 @@ from xml.etree import ElementTree
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, model_validator
 
-from . import catalog
+from . import arena, catalog
 from .auth import require_roles
 
 log = logging.getLogger(__name__)
@@ -150,7 +150,7 @@ async def load_all(store) -> None:
 
 
 async def _get(store, cid: str) -> dict:
-    if cid == catalog.BUILTIN_COURSE:
+    if cid in (catalog.BUILTIN_COURSE, arena.COURSE):
         raise HTTPException(409, "Встроенный курс не редактируется")
     for c in await store.list_courses():
         if c["id"] == cid:
@@ -191,12 +191,17 @@ def _builtin_summary() -> dict:
     return BUILTIN | {"tasks": len(tasks), "topics": catalog.course_topics(catalog.BUILTIN_COURSE)}
 
 
+def _arena_summary() -> dict:
+    return arena.COURSE_INFO | {"tasks": len(catalog.course_tasks(arena.COURSE)),
+                                "topics": catalog.course_topics(arena.COURSE)}
+
+
 # ---------- для студентов ----------
 
 @public.get("/courses")
 async def published_courses() -> list[dict]:
     store = _app()._store()
-    out = [_builtin_summary()]
+    out = [_builtin_summary(), _arena_summary()]
     out += [_summary(c) for c in await store.list_courses() if c.get("status") == "published" and c.get("tasks")]
     return out
 
@@ -207,7 +212,7 @@ async def published_courses() -> list[dict]:
 async def all_courses() -> list[dict]:
     rows = [_summary(c) for c in await _app()._store().list_courses()]
     rows.sort(key=lambda c: c.get("created_at") or "", reverse=True)
-    return [_builtin_summary()] + rows
+    return [_builtin_summary(), _arena_summary()] + rows
 
 
 @admin.post("/courses", status_code=201)
@@ -220,12 +225,12 @@ async def create_course(body: CourseIn, p=Depends(require_roles("teacher", "admi
 
 @admin.get("/courses/{cid}")
 async def get_course(cid: str) -> dict:
-    if cid == catalog.BUILTIN_COURSE:
+    if cid in (catalog.BUILTIN_COURSE, arena.COURSE):
         tasks = [{"id": t.id, "kind": t.kind, "title": t.title, "topic": t.topic, "question": t.question,
                   "code": t.code, "options": list(t.options), "answer": t.answer, "accept": [],
                   "explanation": "", "difficulty": t.difficulty}
                  for t in catalog.course_tasks(cid).values()]
-        return BUILTIN | {"tasks": tasks}
+        return (BUILTIN if cid == catalog.BUILTIN_COURSE else arena.COURSE_INFO) | {"tasks": tasks}
     c = await _get(_app()._store(), cid)
     return c
 

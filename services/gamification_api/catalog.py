@@ -18,7 +18,8 @@ QUESTION = "Что выведет программа?"
 
 
 BUILTIN_COURSE = "python"
-KINDS = ("output", "choice", "short")   # вывод кода, выбор варианта, короткий ответ
+KINDS = ("output", "choice", "short")   # вывод кода, выбор варианта, короткий ответ (их создаёт админ-панель)
+# kind="arena": интерактивная задача «Код-арены», код студента управляет игрой (arena.py)
 
 
 @dataclass(frozen=True)
@@ -168,6 +169,9 @@ def _canonical(text: str) -> str:
 
 
 def check_task(t: Task, answer: str) -> bool:
+    if t.kind == "arena":
+        from . import arena   # отложенный импорт: arena сама импортирует каталог
+        return arena.check(t.id, answer)
     if t.kind == "choice":
         return normalize(answer) == normalize(t.answer)
     if t.kind == "short":

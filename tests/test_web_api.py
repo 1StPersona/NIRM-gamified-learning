@@ -66,8 +66,9 @@ def test_concurrent_events_do_not_lose_xp(c):
 # ---------- каталог ----------
 
 def test_catalog_is_complete_and_ordered():
-    assert len(catalog.CATALOG) == 50
-    ds = [t.difficulty for t in catalog.CATALOG.values()]
+    py = catalog.course_tasks(catalog.BUILTIN_COURSE)
+    assert len(py) == 50
+    ds = [t.difficulty for t in py.values()]
     assert ds == sorted(ds) and ds[0] == -2.5 and ds[-1] == 2.4
     assert all(t.answer for t in catalog.CATALOG.values())
 
@@ -185,10 +186,12 @@ def test_paged_leaderboard_has_ranks_and_levels(c):
 
 def test_web_app_is_served(c):
     r = c.get("/app/")
-    assert r.status_code == 200 and "Квесты по Python" in r.text
+    assert r.status_code == 200 and "Questory" in r.text
     assert c.get("/", follow_redirects=False).headers["location"] == "/app/"
-    # оформление только из токенов портала: в своих стилях нет литералов цвета
-    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", c.get("/app/app.css").text)
+    # цвета только из токенов: литералы допустимы лишь в объявлениях палитры бренда (--q-*)
+    css = c.get("/app/app.css").text
+    css = re.sub(r"--q-[\w-]+:[^;]+;", "", css)
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", css)
 
 
 def test_ui_is_not_cached_by_browser(c):

@@ -1,7 +1,7 @@
 {
   "realm": "nirm",
   "enabled": true,
-  "displayName": "Квесты по Python",
+  "displayName": "Questory",
   "registrationAllowed": true,
   "registrationEmailAsUsername": false,
   "resetPasswordAllowed": false,

@@ -115,7 +115,8 @@ def test_give_up_needs_inline_confirmation(browser, base_url):
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_phone_width_has_no_horizontal_scroll(browser, base_url, theme):
     for route in ("#/home", "#/tasks", "#/task/q48", "#/leaderboard", "#/cabinet", "#/group", "#/admin", "#/admin/import",
-                  "#/admin/python", "#/admin/new"):
+                  "#/admin/python", "#/admin/new", "#/analytics", "#/analytics?scope=group",
+                  "#/task/a05", "#/task/a08"):
         page, errors = open_page(browser, f"{base_url}/app/?user=e2e&role=teacher&theme={theme}{route}", width=390)
         page.wait_for_selector("#view > *")
         page.wait_for_timeout(300)
@@ -170,7 +171,7 @@ def test_tabs_do_not_scroll_vertically(browser, base_url):
 def test_teacher_builds_course_and_student_solves_it(browser, base_url):
     page, errors = open_page(browser, f"{base_url}/app/?user=prof&role=teacher#/admin")
     expect = pw.expect
-    expect(page.locator("#a-list tbody tr")).to_have_count(1)            # только встроенный курс
+    expect(page.locator("#a-list tbody tr")).to_have_count(2)            # только встроенные курсы: Python и Код-арена
     page.get_by_role("link", name="Новый курс").click()
     page.fill("input[name=title]", "Структуры данных")
     page.get_by_role("button", name="Создать черновик").click()
@@ -256,3 +257,35 @@ def test_home_is_default_and_continues_course(browser, base_url):
     pw.expect(page.locator("#answer")).to_be_visible()
     assert "src=recommended" in page.url or "src=explore" in page.url
     assert not errors
+
+
+def test_arena_robot_runs_animation_and_counts_solution(browser, base_url):
+    from services.gamification_api import arena
+    page, errors = open_page(browser, f"{base_url}/app/?user=e2e-arena#/task/a01")
+    page.wait_for_selector("#ar-canvas")
+    expect = pw.expect
+    expect(page.locator("#head-title")).to_have_text("Код-арена: робот и змейка")
+    # неудачный запуск: подсказка, задача остаётся открытой
+    page.fill("#ar-code", "forward()")
+    page.click("#ar-run")
+    expect(page.locator("#ar-ov")).to_contain_text("не дошёл", timeout=8000)
+    expect(page.locator("#t-status")).to_contain_text("Новая")
+    page.fill("#ar-code", arena.BY_ID["a01"]["solution"])
+    page.click("[data-sp='4']")
+    page.click("#ar-run")
+    expect(page.locator("#ar-ov")).to_contain_text("Уровень пройден", timeout=8000)
+    expect(page.locator("#t-out")).to_contain_text("XP", timeout=8000)
+    expect(page.locator("#t-status")).to_contain_text("Решена")
+    assert not errors
+
+
+def test_analytics_page_for_student_and_teacher(browser, base_url):
+    page, errors = open_page(browser, f"{base_url}/app/?user=e2e-an#/analytics")
+    expect = pw.expect
+    expect(page.locator(".nq-kpi")).to_have_count(4)
+    expect(page.locator(".nq-heat")).to_be_visible()
+    expect(page.locator(".nq-topic-row").first).to_be_visible()
+    page2, errors2 = open_page(browser, f"{base_url}/app/?user=e2e-t&role=teacher#/analytics?scope=group")
+    expect(page2.locator(".filter-pill.active")).to_have_text("Группа")
+    expect(page2.locator(".nq-kpi").first).to_contain_text("Студентов")
+    assert not errors and not errors2
