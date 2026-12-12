@@ -289,3 +289,17 @@ def test_analytics_page_for_student_and_teacher(browser, base_url):
     expect(page2.locator(".filter-pill.active")).to_have_text("Группа")
     expect(page2.locator(".nq-kpi").first).to_contain_text("Студентов")
     assert not errors and not errors2
+
+
+def test_theme_toggle_is_remembered(browser, base_url):
+    page, errors = open_page(browser, f"{base_url}/app/?user=e2e-theme#/home")
+    page.wait_for_selector("#view > *")
+    before = page.evaluate("document.documentElement.dataset.theme")
+    page.click("#btn-theme")
+    after = page.evaluate("document.documentElement.dataset.theme")
+    assert {before, after} == {"light", "dark"}
+    page.reload()
+    page.wait_for_selector("#view > *")
+    assert page.evaluate("document.documentElement.dataset.theme") == after   # выбор сохранился
+    assert page.get_attribute("#btn-theme", "aria-pressed") == str(after == "dark").lower()
+    assert not errors

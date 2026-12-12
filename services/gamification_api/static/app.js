@@ -52,6 +52,24 @@
       .observe(document.body);
   }
 
+  // ---------- тема: переключатель в шапке, выбор хранится в браузере ----------
+  const $theme = document.getElementById("btn-theme");
+  function paintTheme() {
+    const dark = document.documentElement.dataset.theme === "dark";
+    $theme.setAttribute("aria-pressed", String(dark));
+    $theme.title = dark ? "Светлая тема" : "Тёмная тема";
+    $theme.setAttribute("aria-label", $theme.title);
+  }
+  $theme.onclick = () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("nq.theme", next);
+    paintTheme();
+  };
+  if (inFrame) $theme.hidden = true;   // во iframe тему задаёт портал
+  new MutationObserver(paintTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  paintTheme();
+
   // ---------- утилиты ----------
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const n = (x) => fmt.format(x);

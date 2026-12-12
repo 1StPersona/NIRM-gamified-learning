@@ -10,8 +10,10 @@
 <script>
   // тему применяем до отрисовки, чтобы не мигало
   (function () {
-    var t = new URLSearchParams(location.search).get("theme");
-    if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+    // порядок: ?theme= → выбор пользователя → тема системы
+    var t = new URLSearchParams(location.search).get("theme") || localStorage.getItem("nq.theme");
+    if (t !== "dark" && t !== "light") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = t;
   })();
 </script>
 </head>
@@ -39,6 +41,10 @@
       <div class="nq-head-meta" id="head-meta" hidden></div>
     </div>
     <div class="nq-head-right">
+      <button class="nq-stat nq-theme" type="button" id="btn-theme" title="Тёмная тема" aria-label="Тёмная тема" aria-pressed="false">
+        <svg class="moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2z"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+      </button>
       <div class="nq-stats" id="head-stats"></div>
       <button class="btn btn-primary" id="btn-next" type="button">Следующее задание
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>

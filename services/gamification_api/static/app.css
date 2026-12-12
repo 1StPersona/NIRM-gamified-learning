@@ -475,3 +475,10 @@ body:not([data-view="tasks"]) #head-meta, body:not([data-view="tasks"]) #head-su
 .nq-editor textarea, .nq-code { font-variant-ligatures: none; }
 .nq-an-grid > *, .nq-kpis > * { min-width: 0; }
 .nq-an-grid .card-h, .nq-kpis .card-h { flex-wrap: wrap; gap: 4px 10px; white-space: normal; }
+.nq-theme { cursor: pointer; padding: 0 10px; font: inherit; }
+.nq-theme svg { color: var(--q-violet); }
+.nq-theme .sun { display: none; color: var(--q-amber); }
+html[data-theme="dark"] .nq-theme .moon { display: none; }
+html[data-theme="dark"] .nq-theme .sun { display: block; }
+.nq-theme[hidden] { display: none; }
+.nq-theme:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
