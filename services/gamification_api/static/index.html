@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Квесты по Python</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="workspace.css">
+<link rel="stylesheet" href="app.css">
+<script>
+  // тему применяем до отрисовки, чтобы не мигало
+  (function () {
+    var t = new URLSearchParams(location.search).get("theme");
+    if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+  })();
+</script>
+</head>
+<body>
+<main class="pane">
+  <div id="login" hidden></div>
+  <div id="shell">
+  <header class="page-h">
+    <div>
+      <h1 class="page-title">Квесты по Python</h1>
+      <p class="page-sub" id="head-sub">Задачи «что выведет программа» с адаптивным подбором сложности</p>
+      <div class="nq-head-meta" id="head-meta" hidden></div>
+    </div>
+    <button class="btn btn-primary" id="btn-next" type="button">Следующее задание
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </button>
+  </header>
+
+  <nav class="hr-tabs" aria-label="Разделы">
+    <a class="hr-tab" href="#/tasks" data-tab="tasks">Задания</a>
+    <a class="hr-tab" href="#/leaderboard" data-tab="leaderboard">Рейтинг</a>
+    <a class="hr-tab" href="#/cabinet" data-tab="cabinet">Личный кабинет</a>
+    <a class="hr-tab" href="#/group" data-tab="group" hidden>Группа</a>
+    <a class="hr-tab" href="#/admin" data-tab="admin" hidden>Курсы</a>
+  </nav>
+
+  <section id="view" aria-live="polite"></section>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
