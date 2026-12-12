@@ -1,0 +1,40 @@
+@startuml
+!include _style.iuml
+autonumber
+actor "Студент" as S
+participant "React SPA" as UI
+participant "Traefik\n(API Gateway)" as GW
+participant "Submission\nService" as SUB
+queue "RabbitMQ" as MQ
+participant "Judge\n(песочница)" as J
+participant "Gamification\nService" as GAM
+database "Redis" as R
+participant "Analytics\nService" as AN
+
+S -> UI : отправить решение
+UI -> GW : POST /submissions (JWT)
+GW -> SUB : маршрутизация\n(токен проверен)
+SUB -> MQ : judge.request
+SUB --> UI : 202 Accepted, id
+MQ -> J : задание на проверку
+J -> J : запуск тестов\nв изолированном контейнере
+J -> MQ : judge.result
+MQ -> SUB : вердикт
+SUB -> MQ : Submission.Accepted
+par
+  MQ -> GAM : Submission.Accepted
+  GAM -> R : получить XP и θ
+  GAM -> GAM : обновить θ и d (Эло),\nначислить XP, проверить значки
+  GAM -> R : сохранить, обновить лидерборд
+  GAM -> GAM : выбрать следующую задачу\n(P ближе всего к 0,7)
+else
+  MQ -> AN : Submission.Accepted
+  AN -> AN : пересчитать метрики (EI)
+end
+loop пока статус «проверяется»
+  UI -> GW : GET /submissions/{id}
+  GW -> SUB : статус
+  SUB --> UI : вердикт, XP, уровень, следующий квест
+end
+UI --> S : результат и награды
+@enduml

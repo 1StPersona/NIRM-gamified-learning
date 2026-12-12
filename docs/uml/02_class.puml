@@ -1,0 +1,103 @@
+@startuml
+!include _style.iuml
+package "gamification.metrics (2.1)" {
+  class UserPeriodStats <<frozen dataclass>> {
+    + sessions : int
+    + period_days : float
+    + attempted : int
+    + solved : int
+    + active_days : int
+  }
+  class MetricsModule <<module>> {
+    + DEFAULT_WEIGHTS : Mapping
+    + activity_rate(s) : float
+    + completion_rate(s) : float
+    + stability(s) : float
+    + engagement_index(s, weights) : float
+  }
+}
+package "gamification.progression (2.2)" {
+  class Profile <<dataclass>> {
+    + xp : int
+    + solved : int
+    + streak_days : int
+    + first_try_solved : int
+    + badges : set[str]
+    + level : int {readOnly}
+  }
+  class ProgressionModule <<module>> {
+    + BADGES : dict[str, Predicate]
+    + xp_for_solution(d, attempts, streak) : int
+    + xp_to_reach(level) : int
+    + level_for_xp(xp) : int
+    + apply_solution(p, d, attempts)
+  }
+}
+package "gamification.adaptive (2.3)" {
+  class AdaptiveModule <<module>> {
+    + TARGET_P = 0.7
+    + K_STUDENT = 0.2
+    + K_TASK = 0.1
+    + p_success(theta, d) : float
+    + elo_update(theta, d, solved)
+    + select_task(theta, tasks) : str
+  }
+}
+package "services.gamification_api" {
+  class UserState <<dataclass>> {
+    + xp : int
+    + theta : float
+    + first_try : int
+    + streak : int
+    + last_day : str
+    + solved : set[str]
+    + revealed : set[str]
+    + badges : set[str]
+    + tries : dict[str, int]
+  }
+  class Change <<dataclass>> {
+    + xp_delta : int
+    + theta_delta : float
+    + d_delta : float
+    + solved_task : str
+    + new_badges : set[str]
+    + entry : dict
+  }
+  interface Store <<Protocol>> {
+    + snapshot(user_id, task_id)
+    + apply(user_id, ch : Change)
+    + all_tasks() : dict[str, float]
+    + top(n, offset)
+    + rank(user_id) : int
+    + history(user_id, offset, limit)
+  }
+  class MemoryStore
+  class RedisStore {
+    - r : redis.Redis
+    атомарные HINCRBY / ZADD
+  }
+  class Catalog <<module>> {
+    + CATALOG : dict[str, Task]
+    + check(task_id, answer) : bool
+  }
+  class GamificationAPI <<FastAPI>> {
+    + process(store, user_id, task_id, solved, attempts)
+    + POST /api/tasks/{id}/answer
+    + POST /api/tasks/{id}/give-up
+    + GET /api/tasks, /api/recommend
+    + GET /api/users/{id}, /history
+    + GET /api/leaderboard
+    + POST /events/submission
+  }
+}
+MetricsModule ..> UserPeriodStats : использует
+ProgressionModule ..> Profile : изменяет
+Store <|.. MemoryStore
+Store <|.. RedisStore
+GamificationAPI o--> "1" Store
+GamificationAPI ..> Catalog : проверка ответа
+Store ..> UserState : возвращает
+Store ..> Change : применяет
+GamificationAPI ..> AdaptiveModule
+GamificationAPI ..> ProgressionModule
+@enduml

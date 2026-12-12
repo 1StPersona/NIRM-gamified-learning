@@ -1,0 +1,29 @@
+@startuml
+!include _style.iuml
+autonumber
+actor "Студент" as S
+participant "Веб-интерфейс\n(/app/, JS)" as UI
+participant "FastAPI\nGamificationAPI" as API
+participant "Catalog" as C
+participant "Модель\n(adaptive, progression)" as M
+database "Store\n(Redis / память)" as ST
+
+S -> UI : ввести ответ на задачу
+UI -> API : POST /api/tasks/{id}/answer
+API -> C : check(task_id, answer)
+C --> API : верно / неверно
+alt ответ неверный и попытки не исчерпаны
+  API -> ST : set_tries(user, task, n)
+  API --> UI : correct=false, XP при следующей попытке
+else ответ верный (или «Показать ответ»)
+  API -> ST : snapshot(user, task) — одно чтение
+  ST --> API : UserState, сложности задач
+  API -> M : elo_update(θ, d, solved)
+  API -> M : apply_solution(профиль, d, попытки)
+  M --> API : XP, новые значки, уровень
+  API -> ST : apply(Change) — одна атомарная запись
+  API -> M : select_task(θ, открытые задачи)
+  API --> UI : XP, уровень, значки, следующее задание
+end
+UI --> S : награда и рекомендация
+@enduml

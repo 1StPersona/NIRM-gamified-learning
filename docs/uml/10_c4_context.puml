@@ -1,0 +1,23 @@
+@startuml
+!pragma layout smetana
+!include <C4/C4_Context>
+skinparam dpi 200
+skinparam defaultFontName "Liberation Serif"
+LAYOUT_TOP_DOWN()
+HIDE_STEREOTYPE()
+Person(student, "Студент", "Решает квесты, следит за прогрессом и рейтингом")
+Person(teacher, "Преподаватель", "Загружает силлабус и задания, смотрит показатели группы")
+Person(admin, "Администратор", "Управляет пользователями, курсами и условиями эксперимента")
+System(platform, "Геймифицированная платформа", "Задания по программированию, опыт, уровни, значки, адаптивный подбор сложности")
+System_Ext(idp, "Keycloak", "Единый вход и роли (OpenID Connect)")
+System_Ext(llm, "Сервис ИИ (LLM)", "Разбор силлабуса и черновики заданий")
+System_Ext(msg, "Мессенджер", "Уведомления о значках и серии")
+System_Ext(lms, "LMS университета", "Обезличенные метрики и прогресс")
+Rel(student, platform, "Решает задания", "HTTPS")
+Rel(teacher, platform, "Ведёт курс, анализирует группу", "HTTPS")
+Rel(admin, platform, "Администрирует", "HTTPS")
+Rel(platform, idp, "Проверяет вход и роли", "OIDC")
+Rel(platform, llm, "Отправляет текст силлабуса", "HTTPS")
+Rel(platform, msg, "Отправляет уведомления", "веб-хук")
+Rel(platform, lms, "Выгружает метрики", "CSV / REST")
+@enduml

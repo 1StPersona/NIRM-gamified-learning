@@ -1,0 +1,43 @@
+@startuml
+!pragma layout smetana
+!include <C4/C4_Container>
+skinparam dpi 200
+skinparam defaultFontName "Liberation Serif"
+LAYOUT_TOP_DOWN()
+HIDE_STEREOTYPE()
+Person(user, "Студент / преподаватель / администратор")
+System_Ext(idp, "Keycloak", "OIDC, роли")
+System_Ext(llm, "Сервис ИИ (LLM)", "Разбор силлабуса")
+System_Boundary(p, "Геймифицированная платформа") {
+  Container(spa, "Веб-клиент", "React, TanStack Query", "Задания, прогресс, рейтинг, личный кабинет, админ-панель")
+  Container(gw, "Шлюз API", "Traefik", "Маршрутизация, проверка токена")
+  Container(content, "Content Service", "FastAPI", "Курсы, темы, квесты, тест-кейсы, силлабус")
+  Container(subm, "Submission Service", "FastAPI", "Приём решений, вердикты")
+  Container(judge, "Judge Worker", "Python, Docker", "Запуск кода в песочнице")
+  Container(gam, "Gamification Service", "FastAPI", "Опыт, уровни, значки, Эло, выбор задачи")
+  Container(an, "Analytics Service", "FastAPI", "Журнал событий, индекс вовлечённости, эксперимент")
+  ContainerQueue(mq, "Брокер событий", "RabbitMQ, FastStream", "Доменные события")
+  ContainerDb(pg, "PostgreSQL", "схема на сервис", "Курсы, решения, события")
+  ContainerDb(redis, "Redis", "", "Профили, рейтинг, сложности")
+  ContainerDb(minio, "MinIO", "S3", "Файлы силлабусов, вложения")
+}
+Rel(user, spa, "Работает", "HTTPS")
+Rel(spa, gw, "REST", "JSON")
+Rel(gw, idp, "Проверяет токен", "OIDC")
+Rel(gw, content, "REST")
+Rel(gw, subm, "REST")
+Rel(gw, gam, "REST")
+Rel(gw, an, "REST")
+Rel(content, llm, "Разбор силлабуса", "HTTPS")
+Rel(content, minio, "Файлы")
+Rel(subm, mq, "submission.created")
+Rel(mq, judge, "Задание на проверку")
+Rel(judge, mq, "submission.judged")
+Rel(mq, gam, "submission.judged")
+Rel(gam, mq, "xp.awarded, badge.earned")
+Rel(mq, an, "Все события")
+Rel(content, pg, "content")
+Rel(subm, pg, "submission")
+Rel(an, pg, "analytics")
+Rel(gam, redis, "Чтение / атомарная запись")
+@enduml

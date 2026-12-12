@@ -1,0 +1,44 @@
+@startuml
+!include _style.iuml
+skinparam componentStyle rectangle
+actor "Пользователь" as U
+node "Клиент" {
+  [React SPA\n(TanStack Query, Monaco)] as SPA
+}
+[Traefik\nAPI Gateway] as GW
+[Keycloak\n(OIDC)] as KC
+package "Доменные сервисы (FastAPI)" {
+  [Content Service\nкурсы, квесты] as CS
+  [Submission Service\nрешения, вердикты] as SS
+  [Judge Worker\nпесочница isolate] as JW
+  [Gamification Service\nXP, уровни, значки, Эло] as GS
+  [Analytics Service\nметрики, EI] as AS
+  [Notification Service] as NS
+}
+queue "RabbitMQ\n(FastStream)" as MQ
+database "PostgreSQL 16\n(схема на сервис)" as PG
+database "Redis 7\n(лидерборд)" as RD
+database "MinIO\n(ассеты)" as MN
+[MS Teams] as TM
+[Metabase] as MB
+
+U --> SPA
+SPA --> GW : REST / HTTPS
+GW --> KC : forwardAuth (JWT)
+GW --> CS
+GW --> SS
+GW --> GS
+SS --> MQ : publish
+MQ --> JW
+MQ --> GS
+MQ --> AS
+MQ --> NS
+CS --> PG
+SS --> PG
+GS --> PG
+AS --> PG
+GS --> RD
+CS --> MN
+NS --> TM
+MB --> PG
+@enduml
