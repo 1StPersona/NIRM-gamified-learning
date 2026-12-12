@@ -73,3 +73,19 @@ def test_topics_profile_follows_platform_rules(tmp_path):
         assert all(a["task"] != b["task"] for a, b in zip(s.log, s.log[1:]))   # и только что показанная тоже
     weak = next(s for s in st if s.policy == "adaptive" and s.level == "weak")
     assert len(weak.known) > len(ls.KNOWN_TOPICS["weak"])             # темы осваиваются по разборам
+
+
+def test_cohort_run_end_to_end(tmp_path):
+    from simulation import cohort as co
+
+    co.save(co.generate(10, 1), tmp_path / "cohort.csv")
+    tasks = catalog.course_tasks(catalog.BUILTIN_COURSE)
+    ans = ls.Answerer("fake", tmp_path / "log.jsonl", offline=True)
+    ans.offline, ans.client = False, SimpleNamespace(messages=FakeTopicMessages())
+    args = SimpleNamespace(cohort=str(tmp_path / "cohort.csv"), reps=1, workers=4, attempts=10, memory=3, seed=1,
+                           model="fake")
+    ls.run_cohort(args, ans, tasks, tmp_path)
+    for name in ("llm_students.csv", "llm_students_paired.csv", "llm_students_by_education.png",
+                 "llm_students_attempts.csv", "llm_students_calibration.csv"):
+        assert (tmp_path / name).exists()
+    assert ls.sign_test([1] * 10) < 0.01 and ls.sign_test([1, -1]) == 1.0
