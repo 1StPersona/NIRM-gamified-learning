@@ -1,0 +1,266 @@
+@startuml
+!pragma layout smetana
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 11
+skinparam shadowing false
+skinparam linetype ortho
+skinparam ArrowColor #5B4B8A
+skinparam classBorderColor #5B4B8A
+hide circle
+hide methods
+hide stereotype
+title Questory: модель данных PostgreSQL (схемы edu и gam)\nжёлтые: справочники-перечисления · зелёные: справочники-общие · синие: долгоживущие · сиреневые: связи _rel · красные: события (партиции по месяцам)\nУ каждой таблицы ещё аудит (create_at/by/app, update_at/by/app). В каждой схеме общий audit_log. Пользователи и роли в AD/Keycloak, файлы в File API.
+package "edu: учебный процесс" {
+  entity "course" as edu_course #E6EEFF {
+    <i>Курс (учебный предмет)</i>
+    --
+    <b>PK</b> id : bigint
+    name_ru : varchar(255)
+    name_kz : varchar(255) ?
+    desc_ru : varchar(2048) ?
+    desc_kz : varchar(2048) ?
+    credits : smallint
+    is_open : boolean
+    FK course_state_id : smallint
+    FK course_source_type_id : smallint
+    FK person_id : bigint
+    is_active : boolean
+  }
+  entity "course_enrollment" as edu_course_enrollment #E6EEFF {
+    <i>Запись студента на курс</i>
+    --
+    <b>PK</b> id : bigint
+    FK person_id : bigint
+    FK course_id : bigint
+    FK semester_id : integer
+    credits : smallint
+    is_active : boolean
+  }
+  entity "course_source_type" as edu_course_source_type #FFF4D6 {
+    <i>Тип источника курса</i>
+    --
+    <b>PK</b> id : smallint
+    name_ru : varchar(255)
+    name_kz : varchar(255)
+    description : varchar(2048)
+    is_active : boolean
+  }
+  entity "course_state" as edu_course_state #FFF4D6 {
+    <i>Состояние курса</i>
+    --
+    <b>PK</b> id : smallint
+    name_ru : varchar(255)
+    name_kz : varchar(255)
+    description : varchar(2048)
+    is_active : boolean
+  }
+  entity "course_topic" as edu_course_topic #E6EEFF {
+    <i>Тема курса</i>
+    --
+    <b>PK</b> id : bigint
+    FK course_id : bigint
+    name_ru : varchar(255)
+    name_kz : varchar(255) ?
+    sort_order : smallint
+    is_active : boolean
+  }
+  entity "course_topic_deadline" as edu_course_topic_deadline #E6EEFF {
+    <i>Дедлайн темы курса для учебной группы</i>
+    --
+    <b>PK</b> id : bigint
+    FK course_topic_id : bigint
+    FK study_group_id : integer
+    deadline_date : date
+    FK person_id : bigint
+    is_active : boolean
+  }
+  entity "person" as edu_person #E6EEFF {
+    <i>Пользователь (учётная запись AD)</i>
+    --
+    <b>PK</b> id : bigint
+    source_system_id : uuid ?
+    login : varchar(255)
+    full_name : varchar(255)
+    email : varchar(255) ?
+    last_login_at : timestamp with time zone ?
+    is_active : boolean
+  }
+  entity "semester" as edu_semester #E3F4EA {
+    <i>Семестр</i>
+    --
+    <b>PK</b> id : integer
+    code : varchar(50)
+    name_ru : varchar(255)
+    name_kz : varchar(255)
+    date_from : date
+    date_to : date ?
+    is_active : boolean
+  }
+  entity "study_group" as edu_study_group #E3F4EA {
+    <i>Учебная группа</i>
+    --
+    <b>PK</b> id : integer
+    code : varchar(50)
+    name_ru : varchar(255)
+    name_kz : varchar(255)
+    credit_limit : smallint
+    is_active : boolean
+  }
+  entity "study_group_student_rel" as edu_study_group_student_rel #F3E8FF {
+    <i>Связь учебной группы со студентом</i>
+    --
+    <b>PK</b> id : integer
+    FK study_group_id : integer
+    FK person_id : bigint
+    is_active : boolean
+  }
+  entity "study_group_teacher_rel" as edu_study_group_teacher_rel #F3E8FF {
+    <i>Связь учебной группы с преподавателем</i>
+    --
+    <b>PK</b> id : integer
+    FK study_group_id : integer
+    FK person_id : bigint
+    is_active : boolean
+  }
+  entity "task" as edu_task #E6EEFF {
+    <i>Задача курса</i>
+    --
+    <b>PK</b> id : bigint
+    FK course_topic_id : bigint
+    FK task_type_id : smallint
+    name_ru : varchar(255)
+    name_kz : varchar(255) ?
+    question : text
+    code : text ?
+    answer : varchar(500) ?
+    explanation : text ?
+    arena_config : jsonb ?
+    xp : smallint
+    difficulty : numeric(4,2)
+    sort_order : smallint
+    is_active : boolean
+  }
+  entity "task_accepted_answer" as edu_task_accepted_answer #E6EEFF {
+    <i>Допустимый ответ задачи</i>
+    --
+    <b>PK</b> id : bigint
+    FK task_id : bigint
+    answer_text : varchar(500)
+  }
+  entity "task_option" as edu_task_option #E6EEFF {
+    <i>Вариант ответа задачи</i>
+    --
+    <b>PK</b> id : bigint
+    FK task_id : bigint
+    option_text : varchar(500)
+    is_correct : boolean
+    sort_order : smallint
+  }
+  entity "task_type" as edu_task_type #FFF4D6 {
+    <i>Тип задачи</i>
+    --
+    <b>PK</b> id : smallint
+    name_ru : varchar(255)
+    name_kz : varchar(255)
+    description : varchar(2048)
+    is_active : boolean
+  }
+}
+package "gam: геймификация и прогресс" {
+  entity "answer_event" as gam_answer_event #FFE4E1 {
+    <i>Событие ответа на задачу</i>
+    --
+    <b>PK</b> id : bigint
+    FK learner_profile_id : bigint
+    FK task_id : bigint
+    answer : text
+    is_correct : boolean
+    xp_gain : smallint
+    theta_after : numeric(6,3)
+    difficulty_after : numeric(6,3)
+  }
+  entity "badge_type" as gam_badge_type #FFF4D6 {
+    <i>Тип значка</i>
+    --
+    <b>PK</b> id : smallint
+    name_ru : varchar(255)
+    name_kz : varchar(255)
+    description : varchar(2048)
+    is_active : boolean
+  }
+  entity "experiment_condition_type" as gam_experiment_condition_type #FFF4D6 {
+    <i>Условие эксперимента</i>
+    --
+    <b>PK</b> id : smallint
+    name_ru : varchar(255)
+    name_kz : varchar(255)
+    description : varchar(2048)
+    is_active : boolean
+  }
+  entity "learner_profile" as gam_learner_profile #E6EEFF {
+    <i>Игровой профиль студента</i>
+    --
+    <b>PK</b> id : bigint
+    FK person_id : bigint
+    FK experiment_condition_type_id : smallint
+    xp : integer
+    theta : numeric(6,3)
+    streak_days : smallint
+    last_active_date : date ?
+  }
+  entity "learner_profile_badge_type_rel" as gam_learner_profile_badge_type_rel #F3E8FF {
+    <i>Связь игрового профиля с полученным значком</i>
+    --
+    <b>PK</b> id : integer
+    FK learner_profile_id : bigint
+    FK badge_type_id : smallint
+    is_active : boolean
+  }
+  entity "task_progress" as gam_task_progress #E6EEFF {
+    <i>Прогресс студента по задаче</i>
+    --
+    <b>PK</b> id : bigint
+    FK learner_profile_id : bigint
+    FK task_id : bigint
+    try_count : integer
+    is_solved : boolean
+    is_revealed : boolean
+    solved_at : timestamp with time zone ?
+  }
+  entity "task_rating" as gam_task_rating #E6EEFF {
+    <i>Текущий рейтинг сложности задачи</i>
+    --
+    <b>PK</b> id : bigint
+    FK task_id : bigint
+    difficulty : numeric(6,3)
+    answer_count : integer
+  }
+}
+edu_course_source_type ||--o{ edu_course
+edu_course_state ||--o{ edu_course
+edu_person ||--o{ edu_course
+edu_course ||--o{ edu_course_enrollment
+edu_person ||--o{ edu_course_enrollment
+edu_semester ||--o{ edu_course_enrollment
+edu_course ||--o{ edu_course_topic
+edu_course_topic ||--o{ edu_course_topic_deadline
+edu_person ||--o{ edu_course_topic_deadline
+edu_study_group ||--o{ edu_course_topic_deadline
+edu_person ||--o{ edu_study_group_student_rel
+edu_study_group ||--o{ edu_study_group_student_rel
+edu_person ||--o{ edu_study_group_teacher_rel
+edu_study_group ||--o{ edu_study_group_teacher_rel
+edu_course_topic ||--o{ edu_task
+edu_task_type ||--o{ edu_task
+edu_task ||--o{ edu_task_accepted_answer
+edu_task ||--o{ edu_task_option
+gam_learner_profile ||--o{ gam_answer_event
+edu_task ||--o{ gam_answer_event
+gam_experiment_condition_type ||--o{ gam_learner_profile
+edu_person ||--o{ gam_learner_profile
+gam_badge_type ||--o{ gam_learner_profile_badge_type_rel
+gam_learner_profile ||--o{ gam_learner_profile_badge_type_rel
+gam_learner_profile ||--o{ gam_task_progress
+edu_task ||--o{ gam_task_progress
+edu_task ||--o{ gam_task_rating
+@enduml
