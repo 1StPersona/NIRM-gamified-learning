@@ -83,25 +83,58 @@ PERSONAS = {
 }
 
 
-def system_prompt(level: str) -> str:
+# ---- вариант «topics» (v2): уровень задаётся явным списком пройденных тем, темы осваиваются по разборам
+
+BASIC = ["Основы", "Строки", "Циклы"]
+MIDDLE = ["Списки", "Функции", "Словари", "Генераторы списков", "Множества", "Исключения", "Рекурсия",
+          "Области видимости"]
+ADVANCED = ["Изменяемость", "ООП"]
+KNOWN_TOPICS = {"weak": BASIC, "medium": BASIC + MIDDLE, "strong": BASIC + MIDDLE + ADVANCED}
+LEARN_AFTER = 2   # после стольких разборов задач темы студент считает тему пройденной
+
+PERSONAS_V2 = {
+    "weak": "Ты студент первого курса, изучаешь Python третью неделю.",
+    "medium": "Ты студент второго курса, сдал вводный курс Python.",
+    "strong": "Ты сильный студент старшего курса, давно пишешь на Python.",
+}
+COMMON_V2 = (
+    "Тебе показывают короткую программу на Python и спрашивают, что она выведет. Запускать код нельзя.\n"
+    "Твои знания ограничены списком пройденных тем, он приходит вместе с задачей. Если тема задачи пройдена, "
+    "отвечай как студент, который её знает. Если тема не пройдена, ты видишь эту конструкцию впервые: "
+    "не пользуйся знаниями о ней, а прочитай код буквально и дай догадку новичка; верный ответ здесь возможен "
+    "только случайно. Разборы прошлых задач ты помнишь и можешь использовать.\n"
+    "Отвечай быстро, без длинных рассуждений. В конце обязательно напиши ответ внутри тегов "
+    "<answer></answer>: ровно то, что появится на экране."
+)
+
+
+def system_prompt(level: str, profile: str = "prompt") -> str:
+    if profile == "topics":
+        return f"{PERSONAS_V2[level]}\n\n{COMMON_V2}"
     return f"{PERSONAS[level]}\n\n{COMMON}"
 
 
-def user_prompt(task: catalog.Task, memory: list[str]) -> str:
+def user_prompt(task: catalog.Task, memory: list[str], known: list[str] | None = None) -> str:
     parts = []
+    if known is not None:
+        status = "пройдена" if task.topic in known else "НЕ пройдена"
+        parts.append(f"Пройденные темы: {', '.join(known)}.\nТема этой задачи: {task.topic} ({status}).")
     if memory:
         parts.append("Разборы твоих последних задач (что ты ответил и как было на самом деле):\n" + "\n".join(memory))
     parts.append(f"{task.question}\n\n{task.code}")
     return "\n\n".join(parts)
 
 
-def feedback(task: catalog.Task, answer: str, ok: bool) -> str:
+def feedback(task: catalog.Task, answer: str, ok: bool, reveal: bool = True) -> str:
     one = lambda s: " / ".join(s.strip().splitlines()) or "(пусто)"
-    verdict = "верно" if ok else f"неверно, правильно: {one(task.answer)}"
+    verdict = "верно" if ok else (f"неверно, правильно: {one(task.answer)}" if reveal else "неверно")
     return f"- «{task.title}»: ты ответил {one(answer)} — {verdict}"
 
 
 def clean(text: str) -> str:
+    tagged = re.findall(r"<answer>(.*?)</answer>", text, re.DOTALL)
+    if tagged:
+        return tagged[-1].strip("\n")
     text = text.strip()
     m = re.match(r"^```[a-zA-Z]*\n(.*?)\n?```$", text, re.DOTALL)
     return m.group(1) if m else text
@@ -163,13 +196,15 @@ class Answerer:
 # ---------------------------------------------------------------- этап 1: калибровка
 
 
-def calibrate(ans: Answerer, tasks: dict[str, catalog.Task], reps: int, workers: int) -> dict[tuple[str, str], float]:
+def calibrate(ans: Answerer, tasks: dict[str, catalog.Task], reps: int, workers: int,
+              profile: str = "prompt") -> dict[tuple[str, str], float]:
     jobs = [(lv, tid, r) for lv in LEVELS for tid in tasks for r in range(reps)]
 
     def one(job):
         lv, tid, r = job
-        a = ans.ask(system_prompt(lv), user_prompt(tasks[tid], []), r,
-                    {"phase": "calibration", "level": lv, "task": tid, "rep": r})
+        known = KNOWN_TOPICS[lv] if profile == "topics" else None
+        a = ans.ask(system_prompt(lv, profile), user_prompt(tasks[tid], [], known), r,
+                    {"phase": "calibration", "profile": profile, "level": lv, "task": tid, "rep": r})
         return lv, tid, catalog.check_task(tasks[tid], a)
 
     hits = defaultdict(int)
@@ -191,33 +226,41 @@ class Student:
     pos: int = 0                # позиция в линейном порядке
     memory: list[str] = field(default_factory=list)
     log: list[dict] = field(default_factory=list)
+    known: list[str] | None = None
+    seen: dict[str, int] = field(default_factory=lambda: defaultdict(int))
 
 
 def run_policies(ans: Answerer, tasks: dict[str, catalog.Task], p_true: dict, n_students: int, attempts: int,
-                 memory_size: int, seed: int, workers: int) -> list[Student]:
+                 memory_size: int, seed: int, workers: int, profile: str = "prompt") -> list[Student]:
     order = sorted(tasks, key=lambda q: (tasks[q].difficulty, q))
     est_d = {pol: {q: tasks[q].difficulty for q in tasks} for pol in POLICIES}   # как на платформе: старт с метки
-    students = [Student(pol, lv, i) for pol in POLICIES for lv in LEVELS for i in range(n_students)]
+    students = [Student(pol, lv, i, known=list(KNOWN_TOPICS[lv]) if profile == "topics" else None)
+                for pol in POLICIES for lv in LEVELS for i in range(n_students)]
     rng = random.Random(seed)
+
+    platform = profile == "topics"   # v2 повторяет правила сервиса: решённые задачи закрыты, ответ не показывается
 
     for t in range(attempts):
         picks = []
         for s in students:
             explore = False
+            # как app._pick: закрыты решённые задачи и только что показанная
+            solved = ({r["task"] for r in s.log if r["ok"]} | {s.log[-1]["task"]}) if platform and s.log else set()
+            open_q = [q for q in order if q not in solved] or order
             if s.policy == "linear":
-                q = order[min(s.pos, len(order) - 1)]
+                q = open_q[0] if platform else order[min(s.pos, len(order) - 1)]
             elif s.policy == "mixed" and rng.random() < EPS:
-                q, explore = rng.choice(order), True
+                q, explore = rng.choice(open_q), True
             else:
-                q = adaptive.select_task(s.theta, est_d[s.policy])
-            picks.append((s, q, explore, t, user_prompt(tasks[q], s.memory[-memory_size:] if memory_size else [])))
+                q = adaptive.select_task(s.theta, {k: est_d[s.policy][k] for k in open_q})
+            picks.append((s, q, explore, t, user_prompt(tasks[q], s.memory[-memory_size:] if memory_size else [], s.known)))
 
         def one(item):
             s, q, _, t_, up = item
             # номер повтора различает студентов одного уровня с одинаковым промтом
             rep = 1000 + POLICIES.index(s.policy) * 100 + s.idx
-            return ans.ask(system_prompt(s.level), up, rep,
-                           {"phase": "run", "policy": s.policy, "level": s.level, "student": s.idx, "t": t_, "task": q})
+            return ans.ask(system_prompt(s.level, profile), up, rep,
+                           {"phase": "run", "profile": profile, "policy": s.policy, "level": s.level, "student": s.idx, "t": t_, "task": q})
 
         with ThreadPoolExecutor(workers) as pool:
             answers = list(pool.map(one, picks))
@@ -225,8 +268,13 @@ def run_policies(ans: Answerer, tasks: dict[str, catalog.Task], p_true: dict, n_
         for (s, q, explore, _, _), a in zip(picks, answers):   # обновления в фиксированном порядке
             ok = catalog.check_task(tasks[q], a)
             pe = adaptive.p_success(s.theta, est_d[s.policy][q])
-            s.log.append({"t": t, "task": q, "ok": ok, "explore": explore, "p_true": p_true[s.level, q], "p_elo": pe})
-            s.memory.append(feedback(tasks[q], a, ok))
+            s.log.append({"t": t, "task": q, "ok": ok, "repeat": any(r["task"] == q for r in s.log),
+                          "prev_ok": any(r["task"] == q and r["ok"] for r in s.log), "explore": explore, "p_true": p_true[s.level, q], "p_elo": pe})
+            s.memory.append(feedback(tasks[q], a, ok, reveal=not platform))
+            if s.known is not None:
+                s.seen[tasks[q].topic] += 1
+                if tasks[q].topic not in s.known and s.seen[tasks[q].topic] >= LEARN_AFTER:
+                    s.known.append(tasks[q].topic)
             if s.policy == "linear" and ok:
                 s.pos += 1
             s.theta, est_d[s.policy][q] = adaptive.elo_update(s.theta, est_d[s.policy][q], ok,
@@ -256,6 +304,7 @@ def summarize(students: list[Student], policy: str, level: str | None) -> dict:
         "zone_share_2nd_half": sum(ZONE[0] <= r["p_true"] <= ZONE[1] for r in half) / max(len(half), 1),
         "mean_gap": sum(abs(x - adaptive.TARGET_P) for x in p) / n,
         "distinct_tasks": sum(len({r["task"] for r in s.log}) for s in sub) / len(sub),
+        "repeat_after_success": sum(r["repeat"] and r["prev_ok"] for r in rows) / n,
         "logloss_elo": -sum(yi * math.log(q) + (1 - yi) * math.log(1 - q) for yi, q in zip(y, pe)) / n,
     }
 
@@ -277,6 +326,10 @@ def plot(rows: list[dict], path: Path) -> None:
                           edgecolor="white", width=0.65)
             if m == "zone_share":
                 for b, v, b0 in zip(bars, vals, bottom):
+                    if v < 6:
+                        ax.text(b.get_x() + b.get_width() / 2, b0 + v + 1.5, f"{v:.0f} %", ha="center",
+                                va="bottom", color="#1f3864", fontsize=9)
+                        continue
                     ax.text(b.get_x() + b.get_width() / 2, b0 + v / 2, f"{v:.0f} %", ha="center", va="center",
                             color="white", fontsize=10, fontweight="bold")
             bottom = [b + v for b, v in zip(bottom, vals)]
@@ -302,8 +355,11 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--offline", action="store_true", help="только журнал, без вызовов API")
-    ap.add_argument("--out", default=str(RESULTS))
+    ap.add_argument("--profile", choices=("prompt", "topics"), default="prompt",
+                    help="prompt: уровень задан только описанием (v1); topics: явный список пройденных тем (v2)")
+    ap.add_argument("--out", default=None)
     a = ap.parse_args()
+    a.out = a.out or str(RESULTS if a.profile == "prompt" else RESULTS / "llm_students_topics")
     if not a.offline and not os.environ.get("ANTHROPIC_API_KEY"):
         raise SystemExit("Нужен ANTHROPIC_API_KEY (или --offline для пересчёта по журналу).")
 
@@ -312,8 +368,8 @@ def main() -> None:
     tasks = catalog.course_tasks(catalog.BUILTIN_COURSE)
     ans = Answerer(a.model, out / "llm_students_log.jsonl", a.offline)
 
-    p_true = calibrate(ans, tasks, a.reps, a.workers)
-    with (out / "llm_students_calibration.csv").open("w", newline="") as f:
+    p_true = calibrate(ans, tasks, a.reps, a.workers, a.profile)
+    with (out / "llm_students_calibration.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["task", "title", "label_difficulty", *LEVELS])
         for tid, task in tasks.items():
@@ -321,13 +377,13 @@ def main() -> None:
     print("калибровка: средняя доля верных", {lv: round(sum(p_true[lv, q] for q in tasks) / len(tasks), 2)
                                              for lv in LEVELS}, flush=True)
 
-    students = run_policies(ans, tasks, p_true, a.students, a.attempts, a.memory, a.seed, a.workers)
+    students = run_policies(ans, tasks, p_true, a.students, a.attempts, a.memory, a.seed, a.workers, a.profile)
     rows = [summarize(students, pol, lv) for pol in POLICIES for lv in (None, *LEVELS)]
-    with (out / "llm_students.csv").open("w", newline="") as f:
+    with (out / "llm_students.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows({k: round(v, 4) if isinstance(v, float) else v for k, v in r.items()} for r in rows)
-    with (out / "llm_students_attempts.csv").open("w", newline="") as f:
+    with (out / "llm_students_attempts.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["policy", "level", "student", "t", "task", "ok", "explore", "p_true", "p_elo"])
         for s in students:
@@ -337,8 +393,8 @@ def main() -> None:
     plot(rows, Path("bench/plots") / "llm_students.png" if a.out == str(RESULTS) else out / "llm_students.png")
 
     meta = {"model": a.model, "reps": a.reps, "students": a.students, "attempts": a.attempts,
-            "memory": a.memory, "seed": a.seed, "new_api_calls": ans.calls, "usage": dict(ans.usage)}
-    (out / "llm_students_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
+            "memory": a.memory, "seed": a.seed, "profile": a.profile, "new_api_calls": ans.calls, "usage": dict(ans.usage)}
+    (out / "llm_students_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     for r in rows:
         print(f"{POLICY_RU[r['policy']]:22} {r['level']:6} успех {r['success_rate']:.0%}  зона {r['zone_share']:.0%}  "
               f"легко {r['easy_share']:.0%}  трудно {r['hard_share']:.0%}  разных задач {r['distinct_tasks']:.1f}")

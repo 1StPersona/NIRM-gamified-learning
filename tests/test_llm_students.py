@@ -45,3 +45,31 @@ def test_pipeline_and_offline_replay(tmp_path):
     assert off.calls == 0 and calls > 0
     assert [r["ok"] for s in st2 for r in s.log] == [r["ok"] for s in st for r in s.log]
     assert all(json.loads(line)["answer"] is not None for line in log.read_text().splitlines())
+
+
+class FakeTopicMessages:
+    """Знает задачу, если её тема помечена как пройденная; отвечает в тегах."""
+
+    def create(self, model, max_tokens, system, messages, **kw):
+        content = messages[0]["content"]
+        code = content.rsplit("\n\n", 1)[-1]
+        task = next(t for t in catalog.CATALOG.values() if t.code.endswith(code) or code.endswith(t.code))
+        text = f"думаю...\n<answer>{task.answer if '(пройдена)' in content else 'не знаю'}</answer>"
+        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=text)],
+                               usage=SimpleNamespace(input_tokens=10, output_tokens=2))
+
+
+def test_topics_profile_follows_platform_rules(tmp_path):
+    tasks = catalog.course_tasks(catalog.BUILTIN_COURSE)
+    ans = ls.Answerer("fake", tmp_path / "log.jsonl", offline=True)
+    ans.offline, ans.client = False, SimpleNamespace(messages=FakeTopicMessages())
+    p = ls.calibrate(ans, tasks, reps=1, workers=4, profile="topics")
+    assert p["weak", "q00"] == 1.0 and p["weak", "q42"] == 0.0 and p["strong", "q36"] == 1.0
+    st = ls.run_policies(ans, tasks, p, n_students=1, attempts=20, memory_size=3, seed=1, workers=4,
+                         profile="topics")
+    for s in st:
+        solved = [r["task"] for r in s.log if r["ok"]]
+        assert len(solved) == len(set(solved))                        # решённая задача не выдаётся снова
+        assert all(a["task"] != b["task"] for a, b in zip(s.log, s.log[1:]))   # и только что показанная тоже
+    weak = next(s for s in st if s.policy == "adaptive" and s.level == "weak")
+    assert len(weak.known) > len(ls.KNOWN_TOPICS["weak"])             # темы осваиваются по разборам

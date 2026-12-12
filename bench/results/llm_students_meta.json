@@ -1,0 +1,11 @@
+{
+  "model": "claude-haiku-5-5",
+  "reps": 6,
+  "students": 6,
+  "attempts": 30,
+  "memory": 6,
+  "seed": 42,
+  "profile": "prompt",
+  "new_api_calls": 0,
+  "usage": {}
+}
