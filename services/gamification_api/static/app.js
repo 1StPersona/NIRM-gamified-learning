@@ -744,7 +744,7 @@
             <textarea id="ar-code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Ваш код на Python">${esc(saved || t.code)}</textarea></div>
           <div class="row" style="margin-top:8px;justify-content:space-between;flex-wrap:wrap;gap:8px">
             <span class="nq-hint-k">Ctrl+Enter — запустить · Tab — отступ 4 пробела</span>
-            <div class="row" style="gap:6px">
+            <div class="row" style="gap:6px;flex-wrap:wrap">
               <button class="btn btn-ghost btn-sm" type="button" id="ar-restore">Вернуть заготовку</button>
               ${closed ? "" : '<button class="btn btn-ghost btn-sm" type="button" id="btn-giveup">Показать решение</button>'}</div>
           </div>

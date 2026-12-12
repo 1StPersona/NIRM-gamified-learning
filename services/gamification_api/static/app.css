@@ -474,3 +474,4 @@ body:not([data-view="tasks"]) #head-meta, body:not([data-view="tasks"]) #head-su
 .nq-profile .nq-avatar { margin-top: -54px; align-self: flex-start; }
 .nq-editor textarea, .nq-code { font-variant-ligatures: none; }
 .nq-an-grid > *, .nq-kpis > * { min-width: 0; }
+.nq-an-grid .card-h, .nq-kpis .card-h { flex-wrap: wrap; gap: 4px 10px; white-space: normal; }
