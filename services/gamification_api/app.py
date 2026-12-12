@@ -498,7 +498,19 @@ app.include_router(courses.admin)
 # ---------- статика ----------
 
 STATIC = Path(__file__).parent / "static"
-app.mount("/app", StaticFiles(directory=STATIC, html=True), name="app")
+
+
+class _NoCacheStatic(StaticFiles):
+    """Интерфейс без кеша в браузере: после обновления сервиса не остаётся старый app.js
+    (браузер всё равно получает 304, если файл не менялся)."""
+
+    async def get_response(self, path, scope):
+        r = await super().get_response(path, scope)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
+app.mount("/app", _NoCacheStatic(directory=STATIC, html=True), name="app")
 
 
 @app.get("/", include_in_schema=False)

@@ -189,3 +189,8 @@ def test_web_app_is_served(c):
     assert c.get("/", follow_redirects=False).headers["location"] == "/app/"
     # оформление только из токенов портала: в своих стилях нет литералов цвета
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", c.get("/app/app.css").text)
+
+
+def test_ui_is_not_cached_by_browser(c):
+    for path in ("/app/", "/app/app.js", "/app/app.css"):
+        assert c.get(path).headers["cache-control"] == "no-cache", path
