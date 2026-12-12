@@ -266,3 +266,40 @@ def test_analytics_personal_and_group(c, kc):
     assert g["students"] >= 1 and g["active_7d"] >= 1 and len(g["daily"]) == 28
     row = next(t for t in g["tasks"] if t["id"] == tid)
     assert row["solved"] >= 1 and row["solve_rate"] is not None
+
+
+def test_enrollment_respects_credit_limit_and_gates_tasks(c, kc):
+    s = H("en1")
+    admin = H("boss", roles=("admin",))
+    # админ создаёт группу с лимитом 8 кредитов и добавляет студента
+    g = kc.post("/api/campus/groups", json={"name": "Т-1", "credit_limit": 8}, headers=admin).json()
+    kc.post(f"/api/campus/groups/{g['id']}/members", json={"user_ids": ["en1"]}, headers=admin)
+    assert kc.get("/api/tasks?course=python", headers=s).status_code == 403          # сначала запись
+    e = kc.get("/api/enrollment", headers=s).json()
+    assert e["limit"] == 8 and e["used"] == 0 and e["group"]["name"] == "Т-1"
+    e = kc.post("/api/enrollment", json={"course": "python"}, headers=s).json()       # 6 кредитов
+    assert e["used"] == 6 and e["enrolled"] == ["python"]
+    r = kc.post("/api/enrollment", json={"course": "arena"}, headers=s)              # ещё 4 > 8
+    assert r.status_code == 409 and "кредит" in r.json()["detail"]
+    assert kc.get("/api/tasks?course=python", headers=s).status_code == 200
+    assert kc.delete("/api/enrollment/python", headers=s).json()["used"] == 0
+    # закрытая запись
+    kc.put("/api/campus/courses/arena/open", json={"open": False}, headers=admin)
+    assert kc.post("/api/enrollment", json={"course": "arena"}, headers=s).status_code == 409
+
+
+def test_roles_see_their_own_areas(c, kc):
+    t1, t2 = H("t1", roles=("teacher",)), H("t2", roles=("teacher",))
+    cid = kc.post("/api/admin/courses", json={"title": "Мой курс", "credits": 7}, headers=t1).json()["id"]
+    assert cid in [x["id"] for x in kc.get("/api/admin/courses", headers=t1).json()]
+    assert cid not in [x["id"] for x in kc.get("/api/admin/courses", headers=t2).json()]   # чужие не видны
+    assert kc.put(f"/api/admin/courses/{cid}", json={"title": "Взлом"}, headers=t2).status_code == 403
+    assert kc.put(f"/api/admin/courses/{cid}", json={"credits": 3}, headers=t1).json()["credits"] == 3
+    assert kc.get("/api/teacher/overview", headers=t1).json()["courses"][0]["id"] == cid
+    # учебная часть только администратору
+    assert kc.get("/api/campus/groups", headers=t1).status_code == 403
+    assert kc.get("/api/campus/users", headers=H("s9")).status_code == 403
+    for h in (t1, t2):
+        kc.get("/api/me", headers=h)   # пользователь попадает в справочник при входе
+    users = kc.get("/api/campus/users", headers=H("boss", roles=("admin",))).json()
+    assert {"t1", "t2"} <= {u["id"] for u in users if u["role"] == "teacher"}

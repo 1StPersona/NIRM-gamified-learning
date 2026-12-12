@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from xml.etree import ElementTree
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, model_validator
 
 from . import arena, catalog
@@ -37,7 +37,21 @@ AI_MODEL = os.getenv("NIRM_AI_MODEL", "claude-opus-5-5")
 MAX_UPLOAD = 10 * 1024 * 1024
 
 public = APIRouter(prefix="/api", tags=["courses"])
-admin = APIRouter(prefix="/api/admin", dependencies=[Depends(require_roles("teacher", "admin"))], tags=["admin"])
+
+
+async def _own_course(request: Request, p=Depends(require_roles("teacher", "admin"))) -> None:
+    """В режиме Keycloak преподаватель меняет только свои курсы. Встроенные курсы только читаются."""
+    cid = request.path_params.get("cid")
+    if not cid or not p.authenticated or "admin" in p.roles or request.method == "GET" and cid in BUILTIN_IDS:
+        return
+    for c in await _app()._store().list_courses():
+        if c["id"] == cid and c.get("created_by") not in (p.user_id, "", None):
+            raise HTTPException(403, "Это курс другого преподавателя")
+
+
+admin = APIRouter(prefix="/api/admin", dependencies=[Depends(require_roles("teacher", "admin")), Depends(_own_course)],
+                  tags=["admin"])
+DEFAULT_CREDITS = 5
 
 
 def _app():
@@ -52,8 +66,10 @@ def _now() -> str:
 BUILTIN = {
     "id": catalog.BUILTIN_COURSE, "title": "Python: что выведет программа",
     "description": "50 задач от приоритета операций до генераторов и super(). Встроенный курс.",
-    "status": "published", "readonly": True, "source": "builtin",
+    "status": "published", "readonly": True, "source": "builtin", "credits": 6, "created_by": "",
+    "teacher": "Questory",
 }
+BUILTIN_IDS = (catalog.BUILTIN_COURSE, arena.COURSE)
 
 
 # ---------- модели ----------
@@ -91,12 +107,14 @@ class TaskIn(BaseModel):
 class CourseIn(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     description: str = Field("", max_length=2000)
+    credits: int = Field(DEFAULT_CREDITS, ge=1, le=15)
 
 
 class CoursePatch(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=120)
     description: str | None = Field(None, max_length=2000)
     status: Literal["draft", "published"] | None = None
+    credits: int | None = Field(None, ge=1, le=15)
 
 
 class CodeIn(BaseModel):
@@ -181,7 +199,8 @@ def _task_dict(cid: str, seq: int, t: TaskIn) -> dict:
 def _summary(c: dict) -> dict:
     tasks = c.get("tasks", [])
     return {k: c.get(k) for k in ("id", "title", "description", "status", "source", "created_at", "updated_at",
-                                  "created_by", "syllabus_name")} | {
+                                  "created_by", "syllabus_name", "teacher")} | {
+        "credits": int(c.get("credits") or DEFAULT_CREDITS),
         "tasks": len(tasks), "topics": list(dict.fromkeys(t.get("topic") or "Общее" for t in tasks)),
         "readonly": c.get("readonly", False)}
 
@@ -209,8 +228,10 @@ async def published_courses() -> list[dict]:
 # ---------- админ-панель ----------
 
 @admin.get("/courses")
-async def all_courses() -> list[dict]:
+async def all_courses(p=Depends(require_roles("teacher", "admin"))) -> list[dict]:
     rows = [_summary(c) for c in await _app()._store().list_courses()]
+    if p.authenticated and "admin" not in p.roles:   # преподаватель видит только свои курсы
+        rows = [c for c in rows if c.get("created_by") in (p.user_id, "", None)]
     rows.sort(key=lambda c: c.get("created_at") or "", reverse=True)
     return [_builtin_summary(), _arena_summary()] + rows
 
@@ -219,7 +240,7 @@ async def all_courses() -> list[dict]:
 async def create_course(body: CourseIn, p=Depends(require_roles("teacher", "admin"))) -> dict:
     c = {"id": "c" + secrets.token_hex(3), "title": body.title.strip(), "description": body.description.strip(),
          "status": "draft", "source": "manual", "created_at": _now(), "created_by": p.user_id or "", "seq": 0,
-         "tasks": []}
+         "tasks": [], "credits": body.credits, "teacher": p.name or p.user_id or ""}
     return _summary(await _save(_app()._store(), c))
 
 

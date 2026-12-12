@@ -114,13 +114,16 @@ def test_give_up_needs_inline_confirmation(browser, base_url):
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_phone_width_has_no_horizontal_scroll(browser, base_url, theme):
-    for route in ("#/home", "#/tasks", "#/task/q48", "#/leaderboard", "#/cabinet", "#/group", "#/admin", "#/admin/import",
-                  "#/admin/python", "#/admin/new", "#/analytics", "#/analytics?scope=group",
-                  "#/task/a05", "#/task/a08"):
-        page, errors = open_page(browser, f"{base_url}/app/?user=e2e&role=teacher&theme={theme}{route}", width=390)
+    routes = [("teacher", r) for r in ("#/home", "#/group", "#/admin", "#/admin/import", "#/admin/python", "#/admin/new",
+                                       "#/analytics", "#/cabinet")]
+    routes += [("student", r) for r in ("#/home", "#/enroll", "#/tasks", "#/task/q48", "#/leaderboard", "#/cabinet",
+                                        "#/analytics", "#/task/a05", "#/task/a08")]
+    routes += [("admin", r) for r in ("#/home", "#/groups", "#/groups/new", "#/users", "#/catalog", "#/cabinet")]
+    for role, route in routes:
+        page, errors = open_page(browser, f"{base_url}/app/?user=e2e-{role}&role={role}&theme={theme}{route}", width=390)
         page.wait_for_selector("#view > *")
         page.wait_for_timeout(300)
-        assert page.evaluate("document.documentElement.scrollWidth") <= 390, route
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390, (role, route)
         assert page.evaluate("document.documentElement.dataset.theme") == theme
         assert not errors
         page.close()
@@ -252,6 +255,13 @@ def test_home_is_default_and_continues_course(browser, base_url):
     pw.expect(page.locator("#head-title")).to_contain_text("homer")
     pw.expect(page.locator(".nq-nav.active")).to_have_text("Главная")
     assert not page.locator("#btn-next").is_visible()
+    # новый студент сначала выбирает курсы на семестр
+    page.get_by_role("link", name="Перейти к записи").click()
+    pw.expect(page.locator(".nq-credit-top")).to_contain_text("0")
+    page.locator("[data-enroll='python']").click()
+    pw.expect(page.locator(".nq-credit-top")).to_contain_text("6")
+    pw.expect(page.locator(".nq-mine-chip")).to_contain_text("Python")
+    page.get_by_role("link", name="Главная").first.click()
     pw.expect(page.locator(".nq-course").first).to_be_visible()
     page.get_by_role("link", name="Начать").click()
     pw.expect(page.locator("#answer")).to_be_visible()
@@ -302,4 +312,30 @@ def test_theme_toggle_is_remembered(browser, base_url):
     page.wait_for_selector("#view > *")
     assert page.evaluate("document.documentElement.dataset.theme") == after   # выбор сохранился
     assert page.get_attribute("#btn-theme", "aria-pressed") == str(after == "dark").lower()
+    assert not errors
+
+
+def test_three_cabinets_have_their_own_menus(browser, base_url):
+    menus = {"student": "Запись на курсы", "teacher": "Мои курсы", "admin": "Группы"}
+    for role, item in menus.items():
+        page, errors = open_page(browser, f"{base_url}/app/?user=menu-{role}&role={role}")
+        pw.expect(page.locator(".nq-nav", has_text=item)).to_be_visible()
+        others = [v for k, v in menus.items() if k != role]
+        for o in others:
+            assert page.locator(".nq-nav", has_text=o).count() == 0, (role, o)
+        assert not errors
+    # админ не попадает в чужие экраны: «Задания» превращаются в его обзор
+    page, _ = open_page(browser, f"{base_url}/app/?user=menu-admin&role=admin#/tasks")
+    pw.expect(page.locator(".nq-nav.active")).to_have_text("Обзор")
+
+
+def test_admin_creates_group_and_adds_student(browser, base_url):
+    page, errors = open_page(browser, f"{base_url}/app/?user=adm&role=admin#/groups/new")
+    page.fill("input[name=name]", "ИС-99")
+    page.fill("input[name=credit_limit]", "24")
+    page.get_by_role("button", name="Создать группу").click()
+    pw.expect(page.locator(".nq-task-h")).to_contain_text("ИС-99")
+    page.locator("#g-pick input").first.check()
+    page.get_by_role("button", name="Добавить отмеченных").click()
+    pw.expect(page.locator(".nq-task-h")).to_contain_text("1 студент")
     assert not errors

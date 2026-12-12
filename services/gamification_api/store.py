@@ -65,11 +65,17 @@ class Store(Protocol):
     async def list_courses(self) -> list[dict]: ...
     async def save_course(self, course: dict) -> None: ...
     async def delete_course(self, course_id: str) -> None: ...
+    # документы платформы: группы, записи на курсы, справочник пользователей
+    async def list_docs(self, kind: str) -> list[dict]: ...
+    async def get_doc(self, kind: str, doc_id: str) -> dict | None: ...
+    async def save_doc(self, kind: str, doc: dict) -> None: ...
+    async def delete_doc(self, kind: str, doc_id: str) -> None: ...
 
 
 class MemoryStore:
     def __init__(self) -> None:
         self.users: dict[str, UserState] = {}
+        self.docs: dict[str, dict[str, dict]] = {}
         self.tasks = dict(INITIAL_DIFFICULTY)
         self.hist: dict[str, list[dict]] = {}
         self.conditions: dict[str, str] = {}
@@ -156,6 +162,19 @@ class MemoryStore:
 
     async def delete_course(self, course_id):
         self.courses.pop(course_id, None)
+
+    async def list_docs(self, kind):
+        return [json.loads(json.dumps(d)) for d in self.docs.get(kind, {}).values()]
+
+    async def get_doc(self, kind, doc_id):
+        d = self.docs.get(kind, {}).get(doc_id)
+        return json.loads(json.dumps(d)) if d is not None else None
+
+    async def save_doc(self, kind, doc):
+        self.docs.setdefault(kind, {})[doc["id"]] = json.loads(json.dumps(doc))
+
+    async def delete_doc(self, kind, doc_id):
+        self.docs.get(kind, {}).pop(doc_id, None)
 
 
 class RedisStore:
@@ -313,3 +332,16 @@ class RedisStore:
 
     async def delete_course(self, course_id):
         await self.r.hdel("courses", course_id)
+
+    async def list_docs(self, kind):
+        return [json.loads(v) for v in (await self.r.hgetall(f"doc:{kind}")).values()]
+
+    async def get_doc(self, kind, doc_id):
+        v = await self.r.hget(f"doc:{kind}", doc_id)
+        return json.loads(v) if v else None
+
+    async def save_doc(self, kind, doc):
+        await self.r.hset(f"doc:{kind}", doc["id"], json.dumps(doc, ensure_ascii=False))
+
+    async def delete_doc(self, kind, doc_id):
+        await self.r.hdel(f"doc:{kind}", doc_id)

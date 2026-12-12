@@ -22,7 +22,8 @@ COURSE_INFO = {
     "id": COURSE, "title": "Код-арена: робот и змейка",
     "description": "Интерактивные задачи: пишите код на Python и смотрите, как он управляет роботом "
                    "в лабиринте и змейкой на поле. Циклы, условия и функции на живых примерах.",
-    "status": "published", "readonly": True, "source": "builtin",
+    "status": "published", "readonly": True, "source": "builtin", "credits": 4, "created_by": "",
+    "teacher": "Questory",
 }
 _ENGINE_SRC = Path(eng.__file__).read_text(encoding="utf-8")
 

@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from gamification import adaptive, progression
 
-from . import arena, catalog, courses
+from . import arena, campus, catalog, courses
 from .auth import Principal, can_view, get_principal, me, public_config
 from .store import Change, MemoryStore, RedisStore, Store, UserState  # noqa: F401 (реэкспорт для тестов)
 
@@ -70,8 +70,9 @@ def make_store() -> Store:
 async def lifespan(app: FastAPI):
     await courses.load_all(app.state.store)
     if os.getenv("NIRM_DEMO") == "1":
-        from .seed import seed
+        from .seed import seed, seed_campus
         await seed(app.state.store)
+        await seed_campus(app.state.store)
     yield
 
 
@@ -308,6 +309,7 @@ async def list_tasks(
 ) -> dict:
     user = me(p, user)
     _course_or_404(course)
+    await campus.ensure_enrolled(p, user, course)
     store = _store()
     s = await store.get_state(user)
     cond = await _condition(store, user)
@@ -463,7 +465,10 @@ async def whoami(user: str | None = Query(None, pattern=USER_ID), p: Principal =
         per_course.append({"id": c["id"], "title": c["title"], "total": len(ids),
                            "solved": len(ids & s.solved), "revealed": len(ids & s.revealed)})
     role = p.role if p.authenticated else "student"
+    await campus.remember(uid, name=p.name, email=p.email, role=role if p.authenticated else None)
+    enr = await campus.enrollment(uid)
     return out | {
+        "enrolled": enr["enrolled"], "credits": {"limit": enr["limit"], "used": enr["used"]}, "group": enr["group"],
         "name": p.name or uid, "email": p.email, "role": role,
         "roles": sorted(p.roles) if p.authenticated else [], "auth": public_config()["auth"],
         "courses": per_course,
@@ -501,6 +506,7 @@ async def recommend(user: str | None = Query(None, pattern=USER_ID),
                     course: str = Query(catalog.BUILTIN_COURSE, max_length=64), p: Principal = P) -> dict:
     user = me(p, user)
     _course_or_404(course)
+    await campus.ensure_enrolled(p, user, course)
     store = _store()
     s = await store.get_state(user)
     cond = await _condition(store, user)
@@ -514,6 +520,9 @@ from .teacher import router as teacher_router  # noqa: E402  (нужны фун�
 app.include_router(teacher_router)
 app.include_router(courses.public)
 app.include_router(courses.admin)
+app.include_router(campus.student)
+app.include_router(campus.teacher)
+app.include_router(campus.admin)
 
 from . import analytics  # noqa: E402
 

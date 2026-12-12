@@ -99,6 +99,9 @@
     book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>',
     star: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.8-4.9 4.6 1.3 6.6L12 17.2l-5.9 3.3 1.3-6.6L2.5 9.3l6.6-.8z"/></svg>',
     apple: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 7c-1.5-1-5-1.3-6.3 2-1.4 3.6.6 9 3.3 10.5 1.2.7 2 .2 3-.3 1 .5 1.8 1 3 .3C17.7 18 19.7 12.6 18.3 9 17 5.7 13.5 6 12 7z"/><path d="M12 7c0-2 1-3.5 3-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    enroll: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M6 9.5V15c0 1.5 2.7 3 6 3s6-1.5 6-3V9.5"/></svg>',
+    plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    x: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     err: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg>',
   };
 
@@ -166,7 +169,7 @@
 
   async function api(path, body) {
     const headers = body && !body.form ? { "Content-Type": "application/json" } : {};
-    if (S.token && /^\/api\/(teacher|admin)/.test(path)) headers["X-Teacher-Token"] = S.token;
+    if (S.token && /^\/api\/(teacher|admin|campus)/.test(path)) headers["X-Teacher-Token"] = S.token;
     if (AUTH.on) {
       const t = await freshToken();
       if (!t) { showLogin("Сессия закончилась, войдите снова"); throw new Error("нужен вход"); }
@@ -279,7 +282,8 @@
     return S.courses;
   }
   function setCourse(id) { S.course = id; localStorage.setItem("nq.course", id); paintHead(); }
-  const TITLES = { analytics: "Аналитика", cabinet: "Личный кабинет", leaderboard: "Рейтинг", group: "Группа", admin: "Курсы" };
+  const TITLES = { analytics: "Аналитика", cabinet: "Личный кабинет", leaderboard: "Рейтинг", group: "Студенты", admin: "Мои курсы",
+    enroll: "Запись на курсы", groups: "Группы", users: "Пользователи", catalog: "Каталог курсов" };
   function paintTitle(view) {
     S.view = view;
     document.body.dataset.view = view || "home";
@@ -294,7 +298,7 @@
     const name = p.name || p.user_id;
     const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
     el.innerHTML = `<a class="nq-side-me" href="#/cabinet"><span class="nq-avatar sm" aria-hidden="true">${esc(initials || "?")}</span>
-      <span style="min-width:0"><span class="nq-side-name">${esc(name)}</span><span class="nq-sub">${ROLE[AUTH.on ? p.role : S.role] || ROLE.student}${p.gamified ? ` · ур. ${p.level}` : ""}</span></span></a>
+      <span style="min-width:0"><span class="nq-side-name">${esc(name)}</span><span class="nq-sub">${ROLE[AUTH.on ? p.role : S.role] || ROLE.student}${p.gamified && roleNow() === "student" ? ` · ур. ${p.level}` : ""}</span></span></a>
       ${AUTH.on ? '<button class="btn btn-ghost btn-sm" type="button" id="side-logout" title="Выйти">Выйти</button>' : ""}`;
     const lo = document.getElementById("side-logout");
     if (lo) lo.onclick = logout;
@@ -302,7 +306,7 @@
   function paintStats(p) {
     const el = document.getElementById("head-stats");
     if (!el) return;
-    if (!p || !p.gamified) { el.innerHTML = ""; return; }
+    if (!p || !p.gamified || roleNow() !== "student") { el.innerHTML = ""; return; }
     el.innerHTML = `<a class="nq-stat fire${p.streak ? "" : " off"}" href="#/analytics" title="Серия дней подряд">${ICON.fire}${p.streak}</a>
       <a class="nq-stat xp" href="#/cabinet" title="Опыт">${ICON.bolt}${n(p.xp)}</a>
       <a class="nq-stat lvl" href="#/cabinet" title="Уровень">${ICON.gem}${p.level}</a>`;
@@ -941,6 +945,7 @@
   }
 
   async function viewCabinet(params, rid) {
+    if (roleNow() !== "student") return staffCabinet(rid);
     const page = Math.max(1, +params.get("page") || 1);
     $view.innerHTML = loading("прогресс");
     let p, hist, trend;
@@ -1121,7 +1126,7 @@
     if (id === "new") return viewNewCourse(rid);
     if (id) return viewCourse(id, params, rid);
     $view.innerHTML = `<div class="card card-table">
-      <div class="list-filters spread"><span class="muted">Курсы платформы. Студенты видят только опубликованные.</span>
+      <div class="list-filters spread"><span class="muted">${AUTH.on ? "Ваши курсы и встроенные курсы платформы." : "Курсы платформы."} Студенты записываются только на опубликованные.</span>
         <div class="nq-actions"><a class="btn btn-secondary btn-sm" href="#/admin/new" style="text-decoration:none">Новый курс</a>
         <a class="btn btn-primary btn-sm" href="#/admin/import" style="text-decoration:none">Создать из силлабуса</a></div></div>
       <div id="a-list">${loading("курсы")}</div></div>`;
@@ -1132,12 +1137,12 @@
       if (rid !== S.renderId) return;
       const dt = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
       $l.innerHTML = `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Курс</th><th class="nq-hide-sm">Источник</th>
-        <th class="right">Задач</th><th>Статус</th><th class="nq-hide-sm">Изменён</th></tr></thead>
+        <th class="right">Задач</th><th class="right">Кредиты</th><th>Статус</th><th class="nq-hide-sm">Изменён</th></tr></thead>
         <tbody>${rows.map((c) => `<tr class="hover-row" data-id="${esc(c.id)}">
           <td><a href="#/admin/${esc(c.id)}" class="nq-title" style="color:inherit;text-decoration:none">${esc(c.title)}</a>
             <div class="nq-sub">${esc((c.topics || []).slice(0, 4).join(", "))}${(c.topics || []).length > 4 ? "…" : ""}</div></td>
           <td class="nq-hide-sm"><span class="chip ${(SOURCE[c.source] || SOURCE.manual)[0]}">${(SOURCE[c.source] || SOURCE.manual)[1]}</span></td>
-          <td class="right num">${c.tasks}</td><td>${statusChipCourse(c.status)}</td>
+          <td class="right num">${c.tasks}</td><td class="right num">${c.credits || "—"}</td><td>${statusChipCourse(c.status)}</td>
           <td class="muted num nq-hide-sm">${c.updated_at ? dt.format(new Date(c.updated_at)) : "—"}</td></tr>`).join("")}</tbody></table></div>`;
       $l.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = (e) => { if (e.target.tagName !== "A") go(`#/admin/${tr.dataset.id}`); });
     };
@@ -1150,6 +1155,7 @@
       <form class="nq-form" id="c-form">
         <label class="nq-field full"><span>Название</span><input class="input" name="title" required maxlength="120" placeholder="Например: Алгоритмы и структуры данных"></label>
         <label class="nq-field full"><span>Описание</span><textarea class="textarea" name="description" rows="3" maxlength="2000" placeholder="Для кого курс и чему учит"></textarea></label>
+        <label class="nq-field"><span>Кредиты</span><input class="input" name="credits" type="number" min="1" max="15" value="5" required><span class="hint">Сколько кредитов из семестрового лимита студента стоит курс</span></label>
         <div class="nq-actions full"><button class="btn btn-primary" type="submit">Создать черновик</button>
           <a class="btn btn-ghost" href="#/admin" style="text-decoration:none">Отмена</a></div>
         <div id="c-msg" class="full"></div>
@@ -1160,7 +1166,7 @@
       e.preventDefault();
       const b = f.querySelector("button[type=submit]"); b.disabled = true;
       try {
-        const c = await api("/api/admin/courses", { title: f.title.value, description: f.description.value });
+        const c = await api("/api/admin/courses", { title: f.title.value, description: f.description.value, credits: +f.credits.value || 5 });
         go(`#/admin/${c.id}?edit=new`);
       } catch (err) {
         b.disabled = false;
@@ -1215,6 +1221,7 @@
             <form class="nq-stack" id="c-meta">
               <label class="nq-field"><span>Название</span><input class="input" name="title" value="${esc(c.title)}" required maxlength="120"></label>
               <label class="nq-field"><span>Описание</span><textarea class="textarea" name="description" rows="4" maxlength="2000">${esc(c.description || "")}</textarea></label>
+              <label class="nq-field"><span>Кредиты</span><input class="input" name="credits" type="number" min="1" max="15" value="${+c.credits || 5}" required style="max-width:120px"></label>
               ${(c.topics || []).length ? `<div class="nq-field"><span>Темы силлабуса</span><div class="nq-topics">${c.topics.map((x) => `<span class="chip chip-gray" style="text-transform:none;letter-spacing:0">${esc(x)}</span>`).join("")}</div></div>` : ""}
               <div class="nq-actions"><button class="btn btn-secondary btn-sm" type="submit">Сохранить</button></div>
               <div id="c-meta-msg"></div>
@@ -1242,7 +1249,7 @@
     meta.onsubmit = async (e) => {
       e.preventDefault();
       try {
-        await api(`/api/admin/courses/${enc(cid)}`, { method: "PUT", data: { title: meta.title.value, description: meta.description.value } });
+        await api(`/api/admin/courses/${enc(cid)}`, { method: "PUT", data: { title: meta.title.value, description: meta.description.value, credits: +meta.credits.value || 5 } });
         S.courses = null;
         reload("Сохранено");
       } catch (err) { document.getElementById("c-meta-msg").innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
@@ -1452,6 +1459,9 @@
     let p, courses, hist, next, lb, an;
     try {
       [p, courses, hist] = await Promise.all([loadProfile(true), loadCourses(true), api(`/api/users/${enc(S.user)}/history?page=1&size=50`)]);
+      courses = courses.filter((c) => (p.enrolled || []).includes(c.id));
+      if (!courses.length) { if (rid === S.renderId) homeOnboarding(p); return; }
+      if (!courses.some((c) => c.id === S.course)) setCourse(courses[0].id);
       const cur = courses.find((c) => c.id === S.course) || courses[0];
       const rec = await api(`/api/recommend?user=${enc(S.user)}&course=${enc(cur.id)}`).catch(() => null);
       [next, lb, an] = await Promise.all([
@@ -1488,7 +1498,7 @@
         </section>
 
         <section aria-labelledby="h-courses">
-          <div class="nq-sec-h"><h2 id="h-courses">Мои курсы</h2><span class="muted">${courses.length} ${plural(courses.length, "курс", "курса", "курсов")}</span></div>
+          <div class="nq-sec-h"><h2 id="h-courses">Мои курсы</h2><a class="muted" href="#/enroll" style="font-size:var(--fs-2)">${courses.length} ${plural(courses.length, "курс", "курса", "курсов")} · ${p.credits.used} из ${p.credits.limit} кредитов</a></div>
           <div class="nq-course-grid">${courses.map((c, i) => {
             const pr = prog[c.id] || { solved: 0, total: c.tasks };
             const on = c.id === cur.id;
@@ -1504,13 +1514,13 @@
                   <div class="nq-sub num" style="margin-top:6px">${pr.solved} из ${pr.total} · ${pctOf(pr)} %</div></div>
                 <button class="btn ${on ? "btn-secondary" : "btn-primary"} btn-sm" type="button" data-open="${esc(c.id)}">${on ? "Открыть" : pr.solved ? "Продолжить" : "Начать"}</button>
               </div></div></article>`;
-          }).join("")}</div>
+          }).join("")}
+          ${p.credits.used < p.credits.limit ? `<a class="card nq-add-course" href="#/enroll"><span class="nq-kpi-ico">${ICON.enroll}</span>
+            <b>Записаться ещё на курс</b><span class="nq-sub">Свободно ${p.credits.limit - p.credits.used} ${plural(p.credits.limit - p.credits.used, "кредит", "кредита", "кредитов")}</span></a>` : ""}</div>
         </section>
       </div>
 
       <aside class="nq-stack">
-        ${cur.id !== "arena" && courses.some((c) => c.id === "arena") && !(prog.arena && prog.arena.solved) ? `<a class="nq-promo" href="#/tasks" data-open-promo="arena">${ICON.joy}
-          <div><b>Новое: Код-арена</b><span>Пишите код, который ведёт робота по лабиринту и управляет змейкой</span></div></a>` : ""}
         ${p.gamified ? `<section class="card"><div class="card-h">Сегодня</div>
           <div class="nq-today">${ring(doneToday, DAILY_GOAL)}
             <div><div class="nq-today-t">${doneToday >= DAILY_GOAL ? "Цель дня выполнена" : `Цель дня: ${DAILY_GOAL} ${plural(DAILY_GOAL, "задача", "задачи", "задач")}`}</div>
@@ -1595,7 +1605,7 @@
   }
 
   async function viewAnalytics(params, rid) {
-    const scope = isStaff() && params.get("scope") === "group" ? "group" : "me";
+    const scope = isStaff() && (params.get("scope") === "group" || (roleNow() === "teacher" && params.get("scope") !== "me")) ? "group" : "me";
     const courses = await loadCourses();
     if (rid !== S.renderId) return;
     const course = params.get("course") || S.course;
@@ -1671,6 +1681,366 @@
       </div>`;
   }
 
+  async function staffCabinet(rid) {
+    let p;
+    try { p = await loadProfile(true); } catch (e) { if (rid === S.renderId) errorBlock($view, "профиль", e, () => staffCabinet(rid)); return; }
+    if (rid !== S.renderId) return;
+    const can = roleNow() === "admin"
+      ? ["Создавать группы и задавать лимит кредитов на семестр", "Добавлять студентов в группы и закреплять преподавателей", "Открывать и закрывать запись на курсы", "Смотреть всех пользователей и их активность"]
+      : ["Создавать курсы вручную и из силлабуса с помощью ИИ", "Назначать курсу стоимость в кредитах и публиковать его", "Видеть записавшихся студентов, их прогресс и трудные задачи", "Менять условие эксперимента у студентов"];
+    $view.innerHTML = `${personCard(p)}<div class="card"><div class="card-h">Что доступно в этом кабинете</div>
+      <ul class="nq-plain">${can.map((t) => `<li><span>${t}</span><span class="nq-kpi-ico green" style="width:28px;height:28px;border-radius:8px">${ICON.check}</span></li>`).join("")}</ul></div>`;
+    const $lo = document.getElementById("btn-logout");
+    if ($lo) $lo.onclick = logout;
+  }
+
+  // ---------- студент: запись на курсы по кредитам ----------
+  function creditMeter(e, big) {
+    const pctUsed = Math.min(100, (e.used / e.limit) * 100);
+    return `<div class="nq-credit${big ? " big" : ""}">
+      <div class="nq-credit-top"><b class="num">${e.used}<small> / ${e.limit}</small></b><span>${plural(e.limit, "кредит", "кредита", "кредитов")} на семестр</span></div>
+      <div class="nq-credit-bar" role="progressbar" aria-label="Использовано кредитов" aria-valuemin="0" aria-valuemax="${e.limit}" aria-valuenow="${e.used}"><span style="width:${pctUsed}%"></span></div>
+      <div class="nq-sub">${e.left > 0 ? `Свободно ${e.left} ${plural(e.left, "кредит", "кредита", "кредитов")}` : "Лимит семестра заполнен"}${e.group ? ` · группа ${esc(e.group.name)}${e.group.semester ? ", " + esc(e.group.semester) : ""}` : ""}</div></div>`;
+  }
+  function homeOnboarding(p) {
+    $view.innerHTML = `<section class="card nq-hero nq-onboard">${HERO_ART}
+        <div class="nq-eyebrow">Новый семестр</div>
+        <h2 class="nq-hero-t">Выберите курсы, которые хотите пройти</h2>
+        <div class="nq-sub" style="max-width:520px">У вас ${p.credits.limit} ${plural(p.credits.limit, "кредит", "кредита", "кредитов")} на семестр. Каждый курс стоит несколько кредитов: соберите набор, который вам интересен.</div>
+        <div class="nq-actions" style="margin-top:18px"><a class="btn btn-primary" href="#/enroll" style="text-decoration:none">Перейти к записи ${ICON.next}</a></div>
+      </section>
+      <div class="nq-steps-row">
+        ${[["1", "Выберите курсы", "Смотрите описание, преподавателя и стоимость в кредитах"], ["2", "Решайте задания", "Сложность подстраивается под вас, шанс решить около 70 %"],
+          ["3", "Растите", "Опыт, уровни, значки и серия дней подряд"]].map(([k, t, d]) => `<div class="card nq-step"><span class="nq-step-n">${k}</span><b>${t}</b><span class="nq-sub">${d}</span></div>`).join("")}
+      </div>`;
+  }
+  async function viewEnroll(params, rid) {
+    const filter = ["mine", "open"].includes(params.get("f")) ? params.get("f") : "all";
+    $view.innerHTML = loading("каталог курсов");
+    let e;
+    const load = async () => {
+      try { e = await api(`/api/enrollment?user=${enc(S.user)}`); } catch (err) { if (rid === S.renderId) errorBlock($view, "каталог", err, load); return; }
+      if (rid !== S.renderId) return;
+      paint();
+    };
+    function paint(msg) {
+      const rows = e.courses.filter((c) => filter === "mine" ? c.is_enrolled : filter === "open" ? !c.is_enrolled && c.open : true);
+      $view.innerHTML = `<div class="nq-enroll-head">
+          <div class="card nq-enroll-meter">${creditMeter(e, true)}</div>
+          <div class="card nq-enroll-mine"><div class="card-h">Мой семестр <span class="muted num" style="text-transform:none;letter-spacing:0">${e.enrolled.length} ${plural(e.enrolled.length, "курс", "курса", "курсов")}</span></div>
+            ${e.enrolled.length ? `<div class="nq-mine-list">${e.courses.filter((c) => c.is_enrolled).map((c) => `<span class="nq-mine-chip">${esc(c.title)}<b>${c.credits}</b></span>`).join("")}</div>`
+              : '<div class="nq-sub">Пока пусто. Нажмите «Записаться» у курса ниже.</div>'}</div>
+        </div>
+        <div class="list-filters" style="padding:0;margin:4px 0 14px;border:0;background:none">
+          <div class="filter-pills" role="group" aria-label="Какие курсы показать">
+            ${[["all", "Все курсы"], ["open", "Можно записаться"], ["mine", "Мои"]].map(([k, t]) => `<a class="filter-pill${k === filter ? " active" : ""}" href="#/enroll${k === "all" ? "" : "?f=" + k}" style="text-decoration:none">${t}</a>`).join("")}</div>
+        </div>
+        <div id="en-msg">${msg || ""}</div>
+        ${rows.length ? `<div class="nq-course-grid wide">${rows.map((c, i) => {
+          const can = c.open && c.credits <= e.left;
+          return `<article class="card nq-course${c.is_enrolled ? " current" : ""}">
+            <div class="nq-course-cover ${coverClass(c, i)}"><div class="nq-course-ic" aria-hidden="true">${courseIcon(c)}</div>
+              <span class="chip">${c.credits} ${plural(c.credits, "кредит", "кредита", "кредитов")}</span></div>
+            <div class="nq-course-body">
+              <h3>${esc(c.title)}</h3>
+              <div class="nq-sub">${esc(c.teacher || "Questory")} · ${c.tasks} ${plural(c.tasks, "задача", "задачи", "задач")} · записано ${c.enrolled}</div>
+              <p class="nq-clamp muted">${esc(c.description || "")}</p>
+              <div class="nq-course-foot">
+                ${c.is_enrolled ? `<span class="chip chip-green">Вы записаны</span><span class="spacer" style="flex:1"></span>
+                  <button class="btn btn-ghost btn-sm" type="button" data-drop="${esc(c.id)}">Отписаться</button>
+                  <a class="btn btn-primary btn-sm" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Учиться</a>`
+                : !c.open ? '<span class="chip chip-gray">Запись закрыта</span>'
+                : `<span class="nq-sub">${can ? "" : `Не хватает ${c.credits - e.left} ${plural(c.credits - e.left, "кредита", "кредитов", "кредитов")}`}</span><span style="flex:1"></span>
+                  <button class="btn btn-primary btn-sm" type="button" data-enroll="${esc(c.id)}"${can ? "" : " disabled"}>${ICON.plus} Записаться</button>`}
+              </div></div></article>`;
+        }).join("")}</div>` : emptyArt("Здесь пусто", filter === "mine" ? "Вы ещё не записались ни на один курс" : "Все доступные курсы уже выбраны")}`;
+      const act = async (fn, okText) => {
+        try { e = await fn(); S.profile = null; await loadProfile(true); paint(`<div class="toast success nq-pop" role="status" style="margin-bottom:12px">${okText}</div>`); }
+        catch (err) { document.getElementById("en-msg").innerHTML = `<div class="toast error" role="alert" style="margin-bottom:12px">${esc(err.message)}</div>`; }
+      };
+      $view.querySelectorAll("[data-enroll]").forEach((b) => b.onclick = () => { b.disabled = true; act(() => api("/api/enrollment", { course: b.dataset.enroll, user_id: S.user }), "Вы записаны на курс"); });
+      $view.querySelectorAll("[data-drop]").forEach((b) => b.onclick = () => { b.disabled = true; act(() => api(`/api/enrollment/${enc(b.dataset.drop)}?user=${enc(S.user)}`, { method: "DELETE" }), "Вы отписались от курса. Прогресс по задачам сохранён."); });
+      $view.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => setCourse(a.dataset.go));
+    }
+    await load();
+  }
+
+  // ---------- преподаватель: главная ----------
+  async function viewTeacherHome(params, rid) {
+    $view.innerHTML = loading("главную");
+    let d, g;
+    try { [d, g] = await Promise.all([api("/api/teacher/overview"), api("/api/teacher/analytics?course=python").catch(() => null)]); }
+    catch (e) { if (rid === S.renderId) errorBlock($view, "главную", e, () => viewTeacherHome(params, rid)); return; }
+    if (rid !== S.renderId) return;
+    const studs = d.courses.reduce((s, c) => s + c.students, 0), act = d.courses.reduce((s, c) => s + c.active_7d, 0);
+    const pub = d.courses.filter((c) => c.status === "published").length;
+    $view.innerHTML = `<section class="card nq-hero">${HERO_ART}
+        <div class="nq-eyebrow">Кабинет преподавателя</div>
+        <h2 class="nq-hero-t">${d.courses.length ? `${d.courses.length} ${plural(d.courses.length, "курс", "курса", "курсов")}, ${studs} ${plural(studs, "запись", "записи", "записей")} студентов` : "Создайте первый курс"}</h2>
+        <div class="nq-sub">${d.courses.length ? `Опубликовано ${pub}, активны за неделю ${act}` : "Опишите тему вручную или загрузите силлабус, и ИИ предложит задания"}</div>
+        <div class="nq-actions" style="margin-top:16px"><a class="btn btn-primary" href="#/admin/import" style="text-decoration:none">Курс из силлабуса</a>
+          <a class="btn btn-secondary" href="#/admin/new" style="text-decoration:none">Новый курс вручную</a></div></section>
+      <div class="nq-tiles" style="margin-top:16px">
+        ${[[ICON.book, "", d.courses.length, "курсов"], [ICON.users, "green", studs, "записей студентов"], [ICON.fire, "warm", act, "активны за 7 дней"],
+          [ICON.groups || ICON.users, "sky", d.groups.length, plural(d.groups.length, "группа", "группы", "групп")]].map(([i, c, v, l]) => `<div class="card nq-tile"><span class="nq-kpi-ico ${c}">${i}</span><div><b>${v}</b><span>${l}</span></div></div>`).join("")}
+      </div>
+      <div class="nq-home">
+        <section style="min-width:0"><div class="nq-sec-h"><h2>Мои курсы</h2><a class="muted" href="#/admin" style="font-size:var(--fs-2)">Все курсы</a></div>
+          ${d.courses.length ? `<div class="nq-course-grid">${d.courses.map((c, i) => `<article class="card nq-course">
+            <div class="nq-course-cover ${coverClass(c, i)}"><div class="nq-course-ic" aria-hidden="true">${courseIcon(c)}</div><span class="chip">${c.credits} ${plural(c.credits, "кредит", "кредита", "кредитов")}</span></div>
+            <div class="nq-course-body"><h3>${esc(c.title)}</h3>
+              <div class="row" style="gap:6px;flex-wrap:wrap">${statusChipCourse(c.status)}<span class="chip chip-gray">${c.tasks} ${plural(c.tasks, "задача", "задачи", "задач")}</span>${c.open ? "" : '<span class="chip chip-amber">Запись закрыта</span>'}</div>
+              <dl class="nq-facts" style="margin:4px 0 0"><dt>Записано</dt><dd>${c.students}</dd><dt>Активны за неделю</dt><dd>${c.active_7d}</dd>
+                <dt>Средний прогресс</dt><dd>${c.progress == null ? "—" : pct(c.progress)}</dd></dl>
+              <div class="nq-course-foot"><span style="flex:1"></span><a class="btn btn-secondary btn-sm" href="#/admin/${esc(c.id)}" style="text-decoration:none">Редактировать</a></div>
+            </div></article>`).join("")}</div>` : emptyArt("Курсов пока нет", "Создайте курс, и студенты смогут на него записаться", '<a class="btn btn-primary btn-sm" href="#/admin/import" style="text-decoration:none">Создать из силлабуса</a>')}
+        </section>
+        <aside class="nq-stack">
+          <section class="card"><div class="card-h">Мои группы</div>
+            ${d.groups.length ? `<ul class="nq-plain">${d.groups.map((x) => `<li><b>${esc(x.name)}</b><span class="muted num">${x.members} ${plural(x.members, "студент", "студента", "студентов")}</span></li>`).join("")}</ul>`
+              : '<div class="nq-sub">Администратор ещё не закрепил за вами группы</div>'}</section>
+          ${g && g.hardest.length ? `<section class="card"><div class="card-h">Где студентам трудно</div><ul class="nq-plain">
+            ${g.hardest.slice(0, 5).map((t) => `<li><span>${esc(t.title)}<span class="nq-sub" style="display:block">${esc(t.topic)}</span></span><span class="chip ${t.solve_rate < 0.5 ? "chip-red" : "chip-amber"}">${pct(t.solve_rate)}</span></li>`).join("")}</ul>
+            <a class="muted" href="#/analytics?scope=group" style="font-size:var(--fs-2)">Вся аналитика группы</a></section>` : ""}
+        </aside>
+      </div>`;
+  }
+
+  // ---------- администратор ----------
+  const ROLE_CHIP_CLS = { admin: "chip-red", teacher: "chip-amber", student: "chip-blue" };
+  const ago = (iso) => {
+    if (!iso) return "—";
+    const m = Math.round((Date.now() - new Date(iso)) / 60000);
+    return m < 2 ? "только что" : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : `${Math.round(m / 1440)} дн назад`;
+  };
+  async function viewAdminHome(params, rid) {
+    $view.innerHTML = loading("обзор");
+    let o;
+    try { o = await api("/api/campus/overview"); } catch (e) { if (rid === S.renderId) errorBlock($view, "обзор", e, () => viewAdminHome(params, rid)); return; }
+    if (rid !== S.renderId) return;
+    const max = Math.max(1, ...o.top_courses.map((c) => c.enrolled));
+    $view.innerHTML = `<section class="card nq-hero">${HERO_ART}
+        <div class="nq-eyebrow">Администрирование</div>
+        <h2 class="nq-hero-t">${o.users} ${plural(o.users, "пользователь", "пользователя", "пользователей")} в ${o.groups} ${plural(o.groups, "группе", "группах", "группах")}</h2>
+        <div class="nq-sub">Активны за неделю: ${o.active_7d}. Записей на курсы: ${o.enrollments}.</div>
+        <div class="nq-actions" style="margin-top:16px"><a class="btn btn-primary" href="#/groups/new" style="text-decoration:none">${ICON.plus} Новая группа</a>
+          <a class="btn btn-secondary" href="#/users" style="text-decoration:none">Пользователи</a></div></section>
+      <div class="nq-kpis" style="margin-top:16px">
+        ${kpi("Студенты", n(o.roles.student), o.without_group ? `<span class="nq-delta down">${o.without_group} без группы</span>` : "все распределены по группам", ICON.users, "")}
+        ${kpi("Преподаватели", n(o.roles.teacher), `администраторов: ${o.roles.admin}`, ICON.book, "warm")}
+        ${kpi("Курсы", n(o.courses), `опубликовано ${o.published}, черновиков ${o.drafts}`, ICON.enroll, "green")}
+        ${kpi("Активны за 7 дней", n(o.active_7d), o.users ? pct(o.active_7d / o.users) + " пользователей" : "", ICON.fire, "sky")}
+      </div>
+      <div class="nq-an-grid">
+        <div class="card"><div class="card-h">Популярные курсы <span class="muted" style="text-transform:none;letter-spacing:0">записей</span></div>
+          <div class="nq-topic-list">${o.top_courses.map((c) => `<div class="nq-topic-row"><div class="nq-topic-name">${esc(c.title)}</div>
+            <div class="nq-stack-bar"><span class="ok" style="width:${(c.enrolled / max) * 100}%"></span></div><div class="num muted nq-topic-n">${c.enrolled}</div></div>`).join("")}</div></div>
+        <div class="card"><div class="card-h">Что можно сделать</div>
+          <div class="nq-quick">
+            <a href="#/groups/new">Создать группу и задать лимит кредитов</a>
+            <a href="#/users?role=student">Распределить студентов по группам</a>
+            <a href="#/catalog">Открыть или закрыть запись на курсы</a>
+            <a href="${AUTH.on ? esc(AUTH.cfg.issuer.replace(/\/realms\/.*/, "/admin")) : "#/users"}"${AUTH.on ? ' target="_blank" rel="noopener"' : ""}>Завести аккаунт или выдать роль в Keycloak</a></div></div>
+      </div>`;
+  }
+
+  async function viewGroups(id, params, rid) {
+    if (id === "new") return groupForm(null, rid);
+    $view.innerHTML = loading("группы");
+    let groups, users;
+    try { [groups, users] = await Promise.all([api("/api/campus/groups"), api("/api/campus/users")]); }
+    catch (e) { if (rid === S.renderId) errorBlock($view, "группы", e, () => viewGroups(id, params, rid)); return; }
+    if (rid !== S.renderId) return;
+    if (id) {
+      const g = groups.find((x) => x.id === id);
+      if (!g) { $view.innerHTML = emptyArt("Группа не найдена", "Возможно, её удалили", '<a class="btn btn-secondary btn-sm" href="#/groups">К группам</a>'); return; }
+      return groupDetail(g, users, rid);
+    }
+    $view.innerHTML = `<div class="nq-sec-h"><h2>Группы</h2><a class="btn btn-primary btn-sm" href="#/groups/new" style="text-decoration:none">${ICON.plus} Новая группа</a></div>
+      ${groups.length ? `<div class="nq-course-grid wide">${groups.map((g, i) => `<a class="card nq-group-card" href="#/groups/${esc(g.id)}">
+        <div class="nq-group-top"><span class="nq-kpi-ico ${["", "warm", "green", "sky"][i % 4]}">${ICON.users}</span>
+          <div><b>${esc(g.name)}</b><span class="nq-sub">${esc(g.semester || "семестр не указан")}</span></div></div>
+        <div class="nq-avatars">${g.member_rows.slice(0, 6).map((m) => `<span class="nq-avatar sm" title="${esc(m.name)}">${esc(m.name.slice(0, 1).toUpperCase())}</span>`).join("")}${g.members.length > 6 ? `<span class="nq-avatar sm more">+${g.members.length - 6}</span>` : ""}</div>
+        <dl class="nq-facts" style="margin:0"><dt>Студентов</dt><dd>${g.members.length}</dd><dt>Лимит на семестр</dt><dd>${g.credit_limit} кредитов</dd>
+          <dt>Преподаватели</dt><dd>${g.teacher_rows.map((t) => esc(t.name)).join(", ") || "—"}</dd></dl></a>`).join("")}</div>`
+      : emptyArt("Групп пока нет", "Создайте группу, задайте лимит кредитов и добавьте студентов", `<a class="btn btn-primary btn-sm" href="#/groups/new" style="text-decoration:none">Создать группу</a>`)}`;
+  }
+
+  function groupForm(g, rid, users) {
+    const teachers = (users || []).filter((u) => u.role === "teacher");
+    const html = `<form class="nq-form" id="g-form">
+        <label class="nq-field"><span>Название</span><input class="input" name="name" required maxlength="60" value="${esc(g ? g.name : "")}" placeholder="Например: ИС-23"></label>
+        <label class="nq-field"><span>Семестр</span><input class="input" name="semester" maxlength="40" value="${esc(g ? g.semester || "" : "")}" placeholder="Весна 2027"></label>
+        <label class="nq-field"><span>Лимит кредитов на семестр</span><input class="input" name="credit_limit" type="number" min="1" max="90" value="${g ? g.credit_limit : 30}" required></label>
+        ${teachers.length ? `<label class="nq-field"><span>Преподаватель группы</span><select class="select" name="teacher"><option value="">Не назначен</option>
+          ${teachers.map((t) => `<option value="${esc(t.id)}"${g && (g.teachers || []).includes(t.id) ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>` : ""}
+        <div class="nq-actions full"><button class="btn btn-primary" type="submit">${g ? "Сохранить" : "Создать группу"}</button>
+          ${g ? '<span class="spacer"></span><button class="btn btn-danger btn-sm" type="button" id="g-del">Удалить группу</button>' : '<a class="btn btn-ghost" href="#/groups" style="text-decoration:none">Отмена</a>'}</div>
+        <div id="g-msg" class="full"></div></form>`;
+    if (g) return html;
+    $view.innerHTML = `${backLink("#/groups", "К группам")}<div class="card" style="margin-top:8px;max-width:760px"><div class="card-h">Новая группа</div>${html}</div>`;
+    api("/api/campus/users?role=teacher").then((ts) => {
+      if (!ts.length || rid !== S.renderId) return;
+      const f = document.getElementById("g-form");
+      f.querySelector(".nq-actions").insertAdjacentHTML("beforebegin", `<label class="nq-field"><span>Преподаватель группы</span><select class="select" name="teacher"><option value="">Не назначен</option>${ts.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select></label>`);
+    }).catch(() => {});
+    wireGroupForm(null);
+  }
+  function wireGroupForm(g) {
+    const f = document.getElementById("g-form");
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const data = { name: f.name.value, semester: f.semester.value, credit_limit: +f.credit_limit.value || 30,
+        teachers: f.teacher && f.teacher.value ? [f.teacher.value] : [] };
+      try {
+        const r = g ? await api(`/api/campus/groups/${enc(g.id)}`, { method: "PUT", data }) : await api("/api/campus/groups", data);
+        if (g) route(); else go(`#/groups/${r.id}`);
+      } catch (err) { document.getElementById("g-msg").innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
+    };
+    const del = document.getElementById("g-del");
+    if (del) del.onclick = async () => {
+      if (del.dataset.sure !== "1") { del.dataset.sure = "1"; del.textContent = "Точно удалить? Студенты останутся без группы"; return; }
+      try { await api(`/api/campus/groups/${enc(g.id)}`, { method: "DELETE" }); go("#/groups"); }
+      catch (err) { document.getElementById("g-msg").innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
+    };
+  }
+  function groupDetail(g, users, rid) {
+    const free = users.filter((u) => u.role === "student" && !(u.group && u.group.id === g.id));
+    const byId = Object.fromEntries(users.map((u) => [u.id, u]));
+    $view.innerHTML = `${backLink("#/groups", "К группам")}
+      <div class="nq-task-h"><h2>${esc(g.name)}</h2><span class="chip chip-blue">${g.members.length} ${plural(g.members.length, "студент", "студента", "студентов")}</span><span class="chip chip-gray">${g.credit_limit} кредитов</span></div>
+      <div class="nq-home" style="margin-top:12px">
+        <div class="card card-table" style="min-width:0"><div class="list-filters spread"><span class="card-h" style="border:0;margin:0;padding:0">Участники</span></div>
+          ${g.members.length ? `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Студент</th><th class="right nq-hide-sm">Курсов</th><th class="right nq-hide-sm">Кредиты</th><th class="right nq-hide-sm">Опыт</th><th></th></tr></thead>
+            <tbody>${g.member_rows.map((m) => { const u = byId[m.id] || {}; return `<tr><td><span class="nq-title">${esc(m.name)}</span><div class="nq-sub">${esc(m.id)}</div></td>
+              <td class="right num nq-hide-sm">${u.courses ?? "—"}</td><td class="right num nq-hide-sm">${u.credits ?? 0} / ${g.credit_limit}</td><td class="right num nq-hide-sm">${n(u.xp || 0)}</td>
+              <td class="right"><button class="btn btn-ghost btn-sm" type="button" data-rm="${esc(m.id)}" title="Убрать из группы">${ICON.x}</button></td></tr>`; }).join("")}</tbody></table></div>`
+          : emptyArt("В группе пока никого", "Добавьте студентов справа")}
+        </div>
+        <aside class="nq-stack">
+          <section class="card"><div class="card-h">Добавить студентов</div>
+            ${free.length ? `<input class="input" id="g-search" placeholder="Поиск по имени" style="width:100%;margin-bottom:8px">
+              <div class="nq-pick" id="g-pick">${free.map((u) => `<label class="nq-pick-row" data-q="${esc((u.name + " " + u.id).toLowerCase())}"><input type="checkbox" value="${esc(u.id)}"><span>${esc(u.name)}<span class="nq-sub" style="display:block">${u.group ? "сейчас в " + esc(u.group.name) : "без группы"}</span></span></label>`).join("")}</div>
+              <button class="btn btn-primary btn-sm" type="button" id="g-add" style="margin-top:10px">${ICON.plus} Добавить отмеченных</button>
+              <div class="nq-sub" style="margin-top:8px">Студент состоит в одной группе: при добавлении он выйдет из прежней.</div>`
+              : '<div class="nq-sub">Все студенты уже в этой группе. Новые появятся здесь после первого входа на платформу.</div>'}
+            <div id="g-add-msg"></div></section>
+          <section class="card"><div class="card-h">Настройки группы</div>${groupForm(g, rid, users)}</section>
+        </aside></div>`;
+    wireGroupForm(g);
+    $view.querySelectorAll("[data-rm]").forEach((b) => b.onclick = async () => {
+      b.disabled = true;
+      try { await api(`/api/campus/groups/${enc(g.id)}/members/${enc(b.dataset.rm)}`, { method: "DELETE" }); route(); } catch (e) { b.disabled = false; }
+    });
+    const s = document.getElementById("g-search");
+    if (s) s.oninput = () => $view.querySelectorAll(".nq-pick-row").forEach((r) => { r.hidden = !r.dataset.q.includes(s.value.trim().toLowerCase()); });
+    const add = document.getElementById("g-add");
+    if (add) add.onclick = async () => {
+      const ids = [...$view.querySelectorAll("#g-pick input:checked")].map((x) => x.value);
+      if (!ids.length) { document.getElementById("g-add-msg").innerHTML = '<div class="nq-sub" style="margin-top:8px">Отметьте хотя бы одного студента</div>'; return; }
+      add.disabled = true;
+      try { await api(`/api/campus/groups/${enc(g.id)}/members`, { user_ids: ids }); route(); }
+      catch (e) { add.disabled = false; document.getElementById("g-add-msg").innerHTML = `<div class="toast error" role="alert">${esc(e.message)}</div>`; }
+    };
+  }
+
+  async function viewUsers(params, rid) {
+    const role = ["student", "teacher", "admin"].includes(params.get("role")) ? params.get("role") : "";
+    const q = params.get("q") || "";
+    $view.innerHTML = loading("пользователей");
+    let users, groups;
+    try { [users, groups] = await Promise.all([api(`/api/campus/users?${role ? "role=" + role + "&" : ""}q=${enc(q)}`), api("/api/campus/groups")]); }
+    catch (e) { if (rid === S.renderId) errorBlock($view, "пользователей", e, () => viewUsers(params, rid)); return; }
+    if (rid !== S.renderId) return;
+    const here = (o) => hashWith("#/users", { role, q, ...o });
+    $view.innerHTML = `<div class="card card-table">
+      <div class="list-filters">
+        <div class="filter-pills" role="group" aria-label="Роль">${[["", "Все"], ["student", "Студенты"], ["teacher", "Преподаватели"], ["admin", "Администраторы"]].map(([k, t]) => `<a class="filter-pill${k === role ? " active" : ""}" href="${here({ role: k })}" style="text-decoration:none">${t}</a>`).join("")}</div>
+        <form id="u-q" style="display:flex;gap:6px;margin-left:auto"><input class="input" name="q" value="${esc(q)}" placeholder="Имя, логин или почта"><button class="btn btn-secondary btn-sm" type="submit">${ICON.search}</button></form>
+      </div>
+      ${users.length ? `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Пользователь</th><th>Роль</th><th>Группа</th><th class="right nq-hide-sm">Курсы</th><th class="right nq-hide-sm">Опыт</th><th class="nq-hide-sm">Был</th></tr></thead>
+        <tbody>${users.map((u) => `<tr><td><span class="nq-title">${esc(u.name)}</span><div class="nq-sub">${esc(u.id)}${u.email ? " · " + esc(u.email) : ""}</div></td>
+          <td><span class="chip ${ROLE_CHIP_CLS[u.role]}">${ROLE[u.role]}</span></td>
+          <td>${u.role === "student" ? `<select class="select nq-sel-sm" data-u="${esc(u.id)}" aria-label="Группа ${esc(u.name)}"><option value="">Без группы</option>${groups.map((g) => `<option value="${esc(g.id)}"${u.group && u.group.id === g.id ? " selected" : ""}>${esc(g.name)}</option>`).join("")}</select>` : '<span class="muted2">—</span>'}</td>
+          <td class="right num nq-hide-sm">${u.role === "student" ? `${u.courses} · ${u.credits} кр.` : "—"}</td>
+          <td class="right num nq-hide-sm">${u.role === "student" ? n(u.xp) : "—"}</td>
+          <td class="muted nq-hide-sm">${ago(u.last_seen)}</td></tr>`).join("")}</tbody></table></div>`
+      : emptyArt("Никого не нашли", "Измените фильтр или запрос")}
+      <div class="nq-sub" style="padding:12px 18px">Аккаунты и роли заводятся в Keycloak. Пользователь появляется здесь после первого входа.</div></div>`;
+    const f = document.getElementById("u-q");
+    f.onsubmit = (e) => { e.preventDefault(); go(here({ q: f.q.value.trim() })); };
+    $view.querySelectorAll("select[data-u]").forEach((sel) => sel.onchange = async () => {
+      const uid = sel.dataset.u, was = users.find((u) => u.id === uid).group;
+      sel.disabled = true;
+      try {
+        if (sel.value) await api(`/api/campus/groups/${enc(sel.value)}/members`, { user_ids: [uid] });
+        else if (was) await api(`/api/campus/groups/${enc(was.id)}/members/${enc(uid)}`, { method: "DELETE" });
+        users.find((u) => u.id === uid).group = sel.value ? { id: sel.value } : null;
+      } catch (e) { sel.value = was ? was.id : ""; }
+      sel.disabled = false;
+    });
+  }
+
+  async function viewCatalog(params, rid) {
+    $view.innerHTML = loading("каталог");
+    let rows;
+    try { rows = await api("/api/campus/courses"); } catch (e) { if (rid === S.renderId) errorBlock($view, "каталог", e, () => viewCatalog(params, rid)); return; }
+    if (rid !== S.renderId) return;
+    $view.innerHTML = `<div class="card card-table"><div class="list-filters spread"><span class="muted">Все курсы платформы. Курсы создают преподаватели, администратор управляет записью.</span></div>
+      <div class="nq-scroll"><table class="tbl"><thead><tr><th>Курс</th><th class="nq-hide-sm">Преподаватель</th><th class="right">Кредиты</th><th class="right nq-hide-sm">Задач</th><th class="right">Записано</th><th class="nq-hide-sm">Статус</th><th>Запись</th></tr></thead>
+      <tbody>${rows.map((c) => `<tr><td><span class="nq-title">${esc(c.title)}</span><div class="nq-sub">${esc((c.topics || []).slice(0, 3).join(", "))}</div></td>
+        <td class="nq-hide-sm">${esc(c.teacher)}</td><td class="right num">${c.credits}</td><td class="right num nq-hide-sm">${c.tasks}</td><td class="right num">${c.enrolled}</td>
+        <td class="nq-hide-sm">${statusChipCourse(c.status)}</td>
+        <td><label class="nq-switch"><input type="checkbox" data-open="${esc(c.id)}"${c.open ? " checked" : ""}${c.status !== "published" ? " disabled" : ""}><span></span><b>${c.open ? "открыта" : "закрыта"}</b></label></td></tr>`).join("")}</tbody></table></div></div>`;
+    $view.querySelectorAll("[data-open]").forEach((cb) => cb.onchange = async () => {
+      cb.disabled = true;
+      try { await api(`/api/campus/courses/${enc(cb.dataset.open)}/open`, { method: "PUT", data: { open: cb.checked } }); cb.parentElement.querySelector("b").textContent = cb.checked ? "открыта" : "закрыта"; }
+      catch (e) { cb.checked = !cb.checked; }
+      cb.disabled = false;
+    });
+  }
+
+  // ---------- три кабинета: у каждой роли своё меню и свои экраны ----------
+  const NI = {
+    home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
+    enroll: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M6 9.5V15c0 1.5 2.7 3 6 3s6-1.5 6-3V9.5"/><path d="M21 7.5V13"/>',
+    tasks: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+    leaderboard: '<path d="M8 21V11M12 21V5M16 21v-7"/><path d="M4 21h16"/>',
+    analytics: '<path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 15l3-4 3 2 5-6"/>',
+    cabinet: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+    group: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 15c1.6.7 2.6 2.4 3 5"/>',
+    admin: '<path d="M4 5h11a3 3 0 0 1 3 3v12H7a3 3 0 0 1-3-3z"/><path d="M18 8h2v12M8 9h6M8 13h6"/>',
+    import: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/>',
+    groups: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17c.7-1.8 2-2.7 3.5-2.7s2.8.9 3.5 2.7M14 10h4M14 14h4"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><path d="M17 8v6M14 11h6"/>',
+    catalog: '<path d="M4 4h6v16H4zM10 4h4v16h-4z"/><path d="M14.5 5l4-1 2.5 15.5-4 1z"/>',
+  };
+  const NAVS = {
+    student: [["home", "Главная"], ["enroll", "Запись на курсы"], ["tasks", "Задания"], ["leaderboard", "Рейтинг"],
+      ["analytics", "Аналитика"], ["cabinet", "Личный кабинет"]],
+    teacher: [["home", "Главная"], ["admin", "Мои курсы"], ["import", "Курс из силлабуса", "#/admin/import"],
+      ["group", "Студенты"], ["analytics", "Аналитика", "#/analytics?scope=group"], ["cabinet", "Личный кабинет"]],
+    admin: [["home", "Обзор"], ["groups", "Группы"], ["users", "Пользователи"], ["catalog", "Каталог курсов"],
+      ["cabinet", "Личный кабинет"]],
+  };
+  const ROLE_CHIP = { student: "Кабинет студента", teacher: "Кабинет преподавателя", admin: "Администрирование" };
+  const roleNow = () => (AUTH.on && S.profile ? S.profile.role : S.role) || "student";
+  function paintNav() {
+    const role = roleNow();
+    document.body.dataset.role = role;
+    document.getElementById("brand-role").textContent = ROLE_CHIP[role];
+    const items = NAVS[role].filter(([k]) => k !== "leaderboard" || !S.profile || S.profile.gamified);
+    const href = (k, h) => h || `#/${k}`;
+    document.getElementById("side-nav").innerHTML = items.map(([k, t, h]) => `<a class="nq-nav" href="${href(k, h)}" data-tab="${k}">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NI[k]}</svg><span>${t}</span></a>`).join("");
+    document.getElementById("tabs").innerHTML = items.map(([k, t, h]) => `<a class="hr-tab" href="${href(k, h)}" data-tab="${k}">${t}</a>`).join("");
+  }
+  const VIEWS = {
+    student: ["home", "enroll", "tasks", "task", "leaderboard", "analytics", "cabinet"],
+    teacher: ["home", "admin", "group", "analytics", "cabinet", "task", "tasks"],
+    admin: ["home", "groups", "users", "catalog", "cabinet"],
+  };
+
   // ---------- маршрутизация ----------
   async function route() {
     const rid = ++S.renderId;
@@ -1678,7 +2048,21 @@
     $login.hidden = true; $shell.hidden = false;
     let { view, id, params } = parseHash();
     if (view === "progress") view = "cabinet";   // старые ссылки
-    const tab = view === "task" ? "tasks" : view;
+    post({ type: "navigate", path: location.hash || "#/home" });
+    if (!S.profile) {
+      paintNav();
+      $view.innerHTML = loading("профиль");
+      try { await loadProfile(); } catch (e) {
+        if (rid === S.renderId) errorBlock($view, "профиль", e, route);
+        return;
+      }
+      if (rid !== S.renderId) return;
+    }
+    const role = roleNow();
+    if (!VIEWS[role].includes(view || "home") || (view === "leaderboard" && !S.profile.gamified)) view = "home";
+    paintNav();
+    const tab = view === "task" ? (role === "teacher" ? "admin" : "tasks") : view === "admin" && id === "import" ? "import"
+      : view === "tasks" && role === "teacher" ? "admin" : view || "home";
     document.querySelectorAll(".hr-tab, .nq-nav").forEach((a) => {
       const on = a.dataset.tab === tab;
       a.classList.toggle("active", on);
@@ -1687,32 +2071,35 @@
     // одно главное действие на экран: в карточке задачи главная кнопка «Проверить»
     $next.classList.toggle("btn-primary", view !== "task");
     $next.classList.toggle("btn-secondary", view === "task");
-    $next.style.display = view === "tasks" || view === "task" ? "" : "none";   // у .btn свой display, [hidden] его не перебивает
-    paintTitle(view);
-    post({ type: "navigate", path: location.hash || "#/tasks" });
-    if (!S.profile) {
-      $view.innerHTML = loading("профиль");
-      try { await loadProfile(); } catch (e) {
-        if (rid === S.renderId) errorBlock($view, "профиль", e, route);
-        return;
-      }
-      if (rid !== S.renderId) return;
-    }
-    const show = (t, on) => document.querySelectorAll(`[data-tab="${t}"]`).forEach((a) => { a.hidden = !on; });
-    show("leaderboard", S.profile.gamified);
-    show("group", isStaff());
-    show("admin", isStaff());
+    $next.style.display = role === "student" && (view === "tasks" || view === "task") ? "" : "none";   // у .btn свой display
+    paintStats(S.profile);
     paintTitle(view);
     paintSideUser();
-    if (view === "group" && isStaff()) return viewGroup(params, rid);
-    if (view === "admin" && isStaff()) return viewAdmin(id, params, rid);
+    if (role === "admin") {
+      if (view === "groups") return viewGroups(id, params, rid);
+      if (view === "users") return viewUsers(params, rid);
+      if (view === "catalog") return viewCatalog(params, rid);
+      if (view === "cabinet") return viewCabinet(params, rid);
+      return viewAdminHome(params, rid);
+    }
+    if (role === "teacher") {
+      if (view === "admin") return viewAdmin(id, params, rid);
+      if (view === "group") return viewGroup(params, rid);
+      if (view === "analytics") return viewAnalytics(params, rid);
+      if (view === "cabinet") return viewCabinet(params, rid);
+      if (view === "task" && id) return viewTask(id, rid, params);
+      if (view === "tasks") return viewTasks(params, rid);
+      return viewTeacherHome(params, rid);
+    }
+    if (view === "enroll") return viewEnroll(params, rid);
     if (view === "task" && id) return viewTask(id, rid, params);
-    if (view === "leaderboard" && S.profile.gamified) return viewLeaderboard(params, rid);
+    if (view === "leaderboard") return viewLeaderboard(params, rid);
     if (view === "cabinet") return viewCabinet(params, rid);
     if (view === "analytics") return viewAnalytics(params, rid);
     if (view === "tasks") return viewTasks(params, rid);
     return viewHome(params, rid);
   }
+
   window.addEventListener("hashchange", route);
   if (qs.get("user")) localStorage.setItem("nq.user", qs.get("user"));
   initAuth().then(route);
