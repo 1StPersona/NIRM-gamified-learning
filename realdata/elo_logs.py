@@ -62,9 +62,40 @@ def load_kddcup(path: pathlib.Path) -> pd.DataFrame:
     })
 
 
+def codeworkout_table(data: pathlib.Path, which: str) -> pd.DataFrame:
+    """CodeWorkout (CSEDM, весна 2019): таблица попыток без кода, кэшируется в CSV.
+
+    which = "1st" — первая попытка каждого студента по каждой задаче, "all" — все попытки.
+    """
+    import zipfile
+
+    from realdata.safe_pickle import SafeUnpickler
+
+    cache = data / "codeworkout" / f"{which}.csv"
+    if not cache.exists():
+        with zipfile.ZipFile(data / "codeworkout" / f"dataset_granular_{which}.zip") as z:
+            name = next(n for n in z.namelist() if n.endswith(".pkl"))
+            with z.open(name) as f:
+                raw = SafeUnpickler(f).load()
+        cols = ["SubjectID", "AssignmentID", "ProblemID", "ServerTimestamp", "Score"]
+        raw[cols].to_csv(cache, index=False)
+    return pd.read_csv(cache)
+
+
+def load_codeworkout(data_dir: pathlib.Path) -> pd.DataFrame:
+    d = codeworkout_table(data_dir, "1st").sort_values(["ServerTimestamp", "SubjectID"])
+    return pd.DataFrame({
+        "student": d.SubjectID.astype(str).values,
+        "item": d.ProblemID.astype(str).values,
+        "skill": d.AssignmentID.astype(int).astype(str).values,  # задание курса = тема
+        "correct": (d.Score >= 1.0).astype(int).values,  # все тесты пройдены с первой попытки
+    })
+
+
 LOADERS = {
     "assistments2009": ("assistments2009_skill_builder.csv", load_assistments),
     "kddcup2010_ct": ("kddcup2010_cognitive_tutor_sample.csv", load_kddcup),
+    "codeworkout2019": (None, load_codeworkout),
 }
 
 
@@ -203,7 +234,7 @@ def analyse(name: str, df: pd.DataFrame) -> dict:
 # ---------------------------------------------------------------- полусинтетическая симуляция
 def policy_simulation(irt: tuple[dict, dict, float], df: pd.DataFrame, k_s: float, k_d: float,
                       seed: int = 42, n_students: int = 300, n_tasks: int = 50,
-                      n_attempts: int = 60, reps: int = 5) -> pd.DataFrame:
+                      n_attempts: int = 60, reps: int = 5, min_count: int = 20) -> pd.DataFrame:
     """Правила подбора на параметрах, обученных по реальным логам.
 
     «Истинные» θ — оценки IRT для студентов с ≥ 20 ответами, «истинные» d — для задач
@@ -213,8 +244,10 @@ def policy_simulation(irt: tuple[dict, dict, float], df: pd.DataFrame, k_s: floa
     theta, diff, b = irt
     cnt_s = df.student.value_counts()
     cnt_i = df.item.value_counts()
-    th_pool = np.array([theta[s] + b for s in cnt_s[cnt_s >= 20].index])
-    d_pool = np.array([diff[i] for i in cnt_i[cnt_i >= 20].index])
+    th_pool = np.array([theta[s] + b for s in cnt_s[cnt_s >= min_count].index])
+    d_pool = np.array([diff[i] for i in cnt_i[cnt_i >= min_count].index])
+    n_students = min(n_students, len(th_pool))
+    n_tasks = min(n_tasks, len(d_pool))
     rows = []
     for rep in range(reps):
         rng = np.random.default_rng(seed + rep)
@@ -258,11 +291,13 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     summary = {}
     for name, (fname, loader) in LOADERS.items():
-        df = loader(args.data / fname)
+        df = loader(args.data / fname) if fname else loader(args.data)
         res = analyse(name, df)
         best = res.pop("_best")[False]
         irt = res.pop("_irt_full")
-        sim = policy_simulation(irt, df, best[1], best[2], seed=args.seed)
+        # в CodeWorkout у студента не больше 17 задач — порог числа ответов ниже
+        sim = policy_simulation(irt, df, best[1], best[2], seed=args.seed,
+                                min_count=10 if name == "codeworkout2019" else 20)
         sim.to_csv(args.out / f"{name}_policies.csv", index=False)
         agg = sim.groupby("policy").mean(numeric_only=True).drop(columns="rep")
         res["policy_simulation"] = agg.reset_index().to_dict("records")

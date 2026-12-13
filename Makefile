@@ -26,6 +26,7 @@ realdata:      # открытые датасеты: ASSISTments 2009, KDD Cup 20
 	$(PY) -m realdata.fetch
 	$(PY) -m realdata.elo_logs
 	$(PY) -m realdata.oulad_engagement
+	$(PY) -m realdata.codeworkout
 	$(PY) -m realdata.report
 
 .PHONY: install test simulate micro up load report realdata

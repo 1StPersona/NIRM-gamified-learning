@@ -17,7 +17,8 @@ import pandas as pd  # noqa: E402
 plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10})
 POLICY_RU = {"linear": "Линейный\n(по порядку)", "random": "Случайный",
              "adaptive": "Адаптивный\n(Эло, p*=0,7)", "adaptive+10%": "Адаптивный\n+10 % случайных"}
-DS_RU = {"assistments2009": "ASSISTments 2009–2010", "kddcup2010_ct": "KDD Cup 2010 (Cognitive Tutor)"}
+DS_RU = {"assistments2009": "ASSISTments 2009–2010", "kddcup2010_ct": "KDD Cup 2010 (Cognitive Tutor)",
+         "codeworkout2019": "CodeWorkout 2019 (программирование)"}
 
 
 def main() -> None:
@@ -31,7 +32,7 @@ def main() -> None:
     # (а) калибровка
     for name, r in elo.items():
         c = pd.DataFrame(r["calibration"]).dropna()
-        c = c[c.n >= 30]
+        c = c[c.n >= 20]
         ax[0].plot(c.mean_pred, c.observed, "o-", label=DS_RU[name])
     ax[0].plot([0, 1], [0, 1], "k--", lw=0.8, label="идеальная калибровка")
     ax[0].axvline(0.7, color="grey", lw=0.6)
@@ -40,15 +41,15 @@ def main() -> None:
     ax[0].legend(fontsize=8)
     # (б) правила подбора
     order = ["linear", "random", "adaptive", "adaptive+10%"]
-    width = 0.38
+    width = 0.8 / len(elo)
     for j, (name, r) in enumerate(elo.items()):
         sim = pd.read_csv(res / f"{name}_policies.csv")
         g = sim.groupby("policy").share_in_zone.agg(["mean", "std"]).loc[order]
-        xs = [i + (j - 0.5) * width for i in range(len(order))]
+        xs = [i + (j - (len(elo) - 1) / 2) * width for i in range(len(order))]
         ax[1].bar(xs, g["mean"] * 100, width, yerr=g["std"] * 100, label=DS_RU[name], capsize=3)
     ax[1].set_xticks(range(len(order)), [POLICY_RU[p] for p in order], fontsize=8)
-    ax[1].set(ylabel="Попыток в зоне P 0,5–0,85, %", title="б) Подбор задач на параметрах из логов")
-    ax[1].legend(fontsize=8)
+    ax[1].set(ylabel="Попыток в зоне P 0,5–0,85, %", title="б) Подбор задач на параметрах из логов", ylim=(0, 115))
+    ax[1].legend(fontsize=7, loc="upper left", ncol=1)
     # (в) OULAD
     w = oulad["windows"]
     weeks = sorted(w, key=int)
@@ -70,6 +71,21 @@ def main() -> None:
            ylabel="Завершили курс успешно, %", ylim=(0, 100))
     fig2.tight_layout()
     fig2.savefig(res / "oulad_ei_quintiles.png", dpi=200)
+    cw = res / "codeworkout_problems.csv"
+    if cw.exists():
+        per = pd.read_csv(cw)
+        s = json.loads((res / "codeworkout_summary.json").read_text())
+        fig3, a3 = plt.subplots(figsize=(5.8, 3.8))
+        a3.scatter(per.elo_difficulty, per.attempts_to_solve, s=per.students / 4, color="#3b7dd8", alpha=0.8)
+        for _, r in per.iterrows():
+            a3.annotate(str(int(r.ProblemID)), (r.elo_difficulty, r.attempts_to_solve), fontsize=7,
+                        xytext=(3, 3), textcoords="offset points")
+        rho = s["spearman_elo_difficulty_vs_attempts_to_solve"][0]
+        a3.set(xlabel="Сложность задачи по Эло (только первые попытки)",
+               ylabel="Среднее число отправок до решения",
+               title=f"CodeWorkout: 17 задач на Java, 246 студентов (ρ = {rho:.2f})".replace(".", ","))
+        fig3.tight_layout()
+        fig3.savefig(res / "codeworkout_difficulty.png", dpi=200)
     print("рисунки сохранены в", res)
 
 

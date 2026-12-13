@@ -1,0 +1,22 @@
+{
+ "students": 246,
+ "problems": 17,
+ "submissions": 13083,
+ "student_problem_pairs": 3712,
+ "first_try_success": 0.46875,
+ "eventually_solved": 0.9375,
+ "mean_attempts_to_solve": 3.220977011494253,
+ "solved_after_failed_first": 0.8823529411764706,
+ "spearman_elo_difficulty_vs_attempts_to_solve": [
+  0.877450980392157,
+  3.7167849051590227e-06
+ ],
+ "spearman_elo_difficulty_vs_solved_share": [
+  -0.573529411764706,
+  0.016081485967380123
+ ],
+ "elo_K": [
+  0.8,
+  0.1
+ ]
+}

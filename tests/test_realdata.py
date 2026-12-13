@@ -22,3 +22,20 @@ def test_elo_online_matches_platform_rule():
 def test_prediction_made_before_update():
     df = pd.DataFrame({"student": ["a"], "item": ["x"], "skill": ["s"], "correct": [1]})
     assert elo_online(df, 0.4, 0.4)[0] == pytest.approx(0.5)
+
+
+def test_safe_pickle_blocks_code_execution():
+    import io
+    import os
+    import pickle
+
+    from realdata.safe_pickle import SafeUnpickler
+
+    class Evil:
+        def __reduce__(self):
+            return (os.system, ("echo hacked",))
+
+    with pytest.raises(pickle.UnpicklingError):
+        SafeUnpickler(io.BytesIO(pickle.dumps(Evil()))).load()
+    df = pd.DataFrame({"a": [1, 2]})
+    assert SafeUnpickler(io.BytesIO(pickle.dumps(df))).load().equals(df)

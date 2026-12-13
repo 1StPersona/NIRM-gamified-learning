@@ -5,6 +5,8 @@
 Источники (подробно — DATASETS.md):
   * ASSISTments 2009–2010 Skill Builder и подвыборка KDD Cup 2010 (Cognitive Tutor):
     копии в репозитории CAHLR/pyBKT-examples (лаборатория З. Пардоса, UC Berkeley).
+  * CodeWorkout (CSEDM, весна 2019, Java, вводный курс программирования): обработанные логи
+    из репозитория umass-ml4ed/tiktoc (Duan et al., LAK 2025).
   * OULAD: R-пакет авторов датасета jakubkuzilek/oulad (лицензия CC BY 4.0),
     те же 7 таблиц, что и на analyse.kmi.open.ac.uk.
 """
@@ -28,6 +30,9 @@ FILES = {
         "161e598a609ecdf829938f8453c15da445ca0c65558367e95ac9f412929b9e55",
     ),
 }
+_TIKTOC = "https://raw.githubusercontent.com/umass-ml4ed/tiktoc/8d5b8747a06bb5af3974818b6c2711a7fffddc5a/data/"
+FILES["codeworkout/dataset_granular_1st.zip"] = (_TIKTOC + "dataset_granular_1st.zip", "a286b316b2398f2ca2071636082ebf89c4f814c44db48cad087cf9d65178dc22")
+FILES["codeworkout/dataset_granular_all.zip"] = (_TIKTOC + "dataset_granular_all.zip", "9010bfc28d5e3366e4c458f799358ace96f959a1c7836cf188b34a911fb68257")
 _OULAD = "https://raw.githubusercontent.com/jakubkuzilek/oulad/b51016442e8987c47edd4fe0f8dac791cc1406da/data/"
 for _name, _sha in {
     "assessment": "21e7385afb2d488411d0cf4e14300f218e68ae63c958c395b7d92a7b42bc8212",
