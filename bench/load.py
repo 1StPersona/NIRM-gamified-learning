@@ -13,8 +13,14 @@ import random
 import time
 from concurrent.futures import ProcessPoolExecutor
 
+import os
+
 import aiohttp
 import numpy as np
+
+
+# приём событий закрыт сервисным токеном: тот же EVENTS_TOKEN, что у сервиса
+HEADERS = {"X-Service-Token": os.environ["EVENTS_TOKEN"]} if os.getenv("EVENTS_TOKEN") else {}
 
 
 async def worker(client: aiohttp.ClientSession, url: str, stop_at: float, measure_from: float,
@@ -24,7 +30,7 @@ async def worker(client: aiohttp.ClientSession, url: str, stop_at: float, measur
               "solved": rng.random() < 0.7, "attempts": rng.randint(1, 3)}
         t0 = time.perf_counter()
         try:
-            async with client.post(url + "/events/submission", json=ev) as r:
+            async with client.post(url + "/events/submission", json=ev, headers=HEADERS) as r:
                 await r.read()
                 ok = r.status == 200
         except aiohttp.ClientError:

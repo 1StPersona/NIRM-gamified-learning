@@ -339,3 +339,42 @@ def test_admin_creates_group_and_adds_student(browser, base_url):
     page.get_by_role("button", name="Добавить отмеченных").click()
     pw.expect(page.locator(".nq-task-h")).to_contain_text("1 студент")
     assert not errors
+
+
+def test_study_consent_pretest_and_surveys(browser, base_url, monkeypatch):
+    """Эксперимент: задания закрыты до согласия и входного теста, итоговый этап открывает преподаватель."""
+    from services.gamification_api import experiment
+    monkeypatch.setenv("NIRM_EXPERIMENT", "1")
+    page, errors = open_page(browser, f"{base_url}/app/?user=e2e-study#/tasks", width=390)
+    expect = pw.expect
+    expect(page.locator("h2")).to_have_text("Согласие на участие в исследовании")
+    page.get_by_role("button", name="Я прочитал(а) и согласен(на) участвовать").click()
+    expect(page.locator("h2")).to_have_text("Входной тест")
+    send = page.get_by_role("button", name="Отправить ответы")
+    expect(send).to_be_disabled()
+    for it in experiment.TESTS["pre"]["items"]:
+        page.locator(f'input[name="{it["id"]}"][value="{it["answer"]}"]').check()
+    expect(send).to_be_enabled()
+    send.click()
+    expect(page.locator("h2")).to_have_text("Спасибо, входной тест пройден")
+    expect(page.locator(".nq-study")).to_contain_text("10 из 10")
+    # преподаватель открывает итоговый этап
+    teacher, t_err = open_page(browser, f"{base_url}/app/?user=t-study&role=teacher#/group")
+    expect(teacher.locator("#st-phase")).not_to_be_checked()
+    teacher.locator("label.nq-switch:has(#st-phase)").click()
+    expect(teacher.locator("label.nq-switch:has(#st-phase)")).to_contain_text("открыт")
+    page.goto(f"{base_url}/app/?user=e2e-study#/home")
+    page.reload()
+    page.locator(".nq-study-banner").get_by_role("link", name="Начать").click()
+    expect(page.locator("h2")).to_have_text("Итоговый тест")
+    for it in experiment.TESTS["post"]["items"]:
+        page.locator(f'input[name="{it["id"]}"]').first.check()
+    page.get_by_role("button", name="Отправить ответы").click()
+    for inst in ("imi", "sus"):
+        expect(page.locator("h2")).to_have_text(experiment.SURVEYS[inst]["title"])
+        for row in page.locator(".nq-likert-row").all():
+            row.locator("label").nth(2).click()
+        page.get_by_role("button", name="Отправить", exact=True).click()
+    expect(page.locator("h2")).to_have_text("Спасибо за участие!")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not errors and not t_err

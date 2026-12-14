@@ -1,4 +1,5 @@
-"""Хранилища состояния: память процесса (тесты, CI, демо) и Redis.
+"""Хранилища состояния: память процесса (тесты, CI, демо) и Redis (сравнение в бенчмарке лекции 8).
+Основное хранилище платформы — PostgreSQL (pgstore.py).
 
 Опыт, рейтинг Эло и сложность задач меняются атомарными приращениями
 (HINCRBY / HINCRBYFLOAT / ZINCRBY), поэтому параллельные события одного
@@ -70,9 +71,59 @@ class Store(Protocol):
     async def get_doc(self, kind: str, doc_id: str) -> dict | None: ...
     async def save_doc(self, kind: str, doc: dict) -> None: ...
     async def delete_doc(self, kind: str, doc_id: str) -> None: ...
+    # эксперимент: согласие, тесты, анкеты (experiment.py)
+    async def exp_get(self, user_id: str) -> dict: ...
+    async def exp_set_consent(self, user_id: str, given: bool, version: str, at: str) -> None: ...
+    async def exp_set_stratum(self, user_id: str, stratum: int) -> None: ...
+    async def exp_save_test(self, user_id: str, kind: str, rec: dict) -> None: ...
+    async def exp_save_survey(self, user_id: str, instrument: str, rec: dict) -> None: ...
+    async def exp_list(self) -> list[tuple[str, dict]]: ...
+    async def exp_get_setting(self, code: str): ...
+    async def exp_set_setting(self, code: str, value) -> None: ...
 
 
-class MemoryStore:
+class ExperimentDocs:
+    """Данные эксперимента поверх документов (память и Redis). В PostgreSQL это схема exp."""
+
+    async def exp_get(self, user_id):
+        d = await self.get_doc("exp", user_id)
+        return d["data"] if d else {"consent": None, "stratum": None, "tests": {}, "surveys": {}}
+
+    async def _exp_put(self, user_id, data):
+        await self.save_doc("exp", {"id": user_id, "data": data})
+
+    async def exp_set_consent(self, user_id, given, version, at):
+        d = await self.exp_get(user_id)
+        d["consent"] = {"given": given, "version": version, "at": at}
+        await self._exp_put(user_id, d)
+
+    async def exp_set_stratum(self, user_id, stratum):
+        d = await self.exp_get(user_id)
+        d["stratum"] = stratum
+        await self._exp_put(user_id, d)
+
+    async def exp_save_test(self, user_id, kind, rec):
+        d = await self.exp_get(user_id)
+        d["tests"][kind] = rec
+        await self._exp_put(user_id, d)
+
+    async def exp_save_survey(self, user_id, instrument, rec):
+        d = await self.exp_get(user_id)
+        d["surveys"][instrument] = rec
+        await self._exp_put(user_id, d)
+
+    async def exp_list(self):
+        return sorted(((d["id"], d["data"]) for d in await self.list_docs("exp")), key=lambda x: x[0])
+
+    async def exp_get_setting(self, code):
+        d = await self.get_doc("exp_settings", code)
+        return d["value"] if d else None
+
+    async def exp_set_setting(self, code, value):
+        await self.save_doc("exp_settings", {"id": code, "value": value})
+
+
+class MemoryStore(ExperimentDocs):
     def __init__(self) -> None:
         self.users: dict[str, UserState] = {}
         self.docs: dict[str, dict[str, dict]] = {}
@@ -177,7 +228,7 @@ class MemoryStore:
         self.docs.get(kind, {}).pop(doc_id, None)
 
 
-class RedisStore:
+class RedisStore(ExperimentDocs):
     def __init__(self, url: str) -> None:
         import redis.asyncio as redis
         self.r = redis.from_url(url, decode_responses=True)

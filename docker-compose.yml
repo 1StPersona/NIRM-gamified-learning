@@ -1,12 +1,18 @@
 services:
-  redis:
-    image: redis:7.0
-    # AOF: опыт и журнал событий переживают перезапуск Redis (данные эксперимента терять нельзя).
-    # Нагрузочный тест лекции 8 снимался без персистентности: для сравнения запускайте
-    # redis-server --appendonly no
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
-    volumes: ["redis-data:/data"]
-    ports: ["6379:6379"]
+  # Основное хранилище: PostgreSQL 16. Схемы edu, gam (модель infrastructure/gamification-db)
+  # и exp (эксперимент) сервис создаёт сам при первом старте. Данные живут в томе pg-data.
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: questory
+      POSTGRES_USER: questory
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-questory}
+    volumes: ["pg-data:/var/lib/postgresql/data"]
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U questory -d questory"]
+      interval: 2s
+      retries: 20
 
   # Вход и роли (student / teacher / admin). Realm nirm с клиентом nirm-web и тремя
   # тестовыми пользователями импортируется при первом старте (deploy/keycloak/realm-nirm.json).
@@ -26,10 +32,15 @@ services:
   gamification:
     build: .
     environment:
-      REDIS_URL: redis://redis:6379/0
-      NIRM_EXPERIMENT: ${NIRM_EXPERIMENT:-0}   # 1: условия К / СГ / АГ по хешу id
-      # Keycloak. Чтобы работать без входа (как раньше), запустите с OIDC_ISSUER= (пусто).
+      DATABASE_URL: postgresql://questory:${PG_PASSWORD:-questory}@postgres:5432/questory
+      # 1: эксперимент К / СГ / АГ — согласие, входной тест, условие по минимизации, итоговый тест и анкеты
+      NIRM_EXPERIMENT: ${NIRM_EXPERIMENT:-0}
+      # Keycloak. Без входа сервис работает только в режиме разработки:
+      # OIDC_ISSUER= NIRM_DEV_NO_AUTH=1 docker compose up
       OIDC_ISSUER: ${OIDC_ISSUER-http://localhost:8080/realms/nirm}
+      NIRM_DEV_NO_AUTH: ${NIRM_DEV_NO_AUTH:-0}
+      # POST /events/submission (шина, нагрузочный тест) — только с заголовком X-Service-Token
+      EVENTS_TOKEN: ${EVENTS_TOKEN:-}
       OIDC_JWKS_URL: http://keycloak:8080/realms/nirm/protocol/openid-connect/certs
       OIDC_CLIENT_ID: nirm-web
       TEACHER_TOKEN: ${TEACHER_TOKEN:-}        # только без Keycloak: токен для раздела «Группа»
@@ -37,7 +48,11 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       NIRM_AI_MODEL: ${NIRM_AI_MODEL:-claude-opus-5-5}
     ports: ["8000:8000"]
-    depends_on: [redis, keycloak]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
 
 volumes:
-  redis-data:
+  pg-data:

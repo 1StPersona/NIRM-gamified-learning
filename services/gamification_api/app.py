@@ -1,6 +1,7 @@
 """Сервис геймификации: квесты, опыт, уровни, значки, рейтинг и адаптивный подбор задач.
 
-Хранилище: Redis (если задан REDIS_URL) или память процесса (для тестов и CI).
+Хранилище: PostgreSQL (DATABASE_URL, схемы edu / gam / exp) — основное; Redis (REDIS_URL) оставлен
+для сравнения в нагрузочном тесте лекции 8; без обоих — память процесса (тесты, CI).
 В полной платформе событие «решение проверено» приходит из RabbitMQ; здесь оно
 принимается по REST (POST /events/submission), чтобы сервис можно было измерять
 нагрузочным тестом (лекция 8). Веб-интерфейс студента отдаётся из /app/.
@@ -24,8 +25,9 @@ from pydantic import BaseModel, Field
 
 from gamification import adaptive, progression
 
-from . import arena, campus, catalog, courses
-from .auth import Principal, can_view, get_principal, me, public_config
+from . import arena, campus, catalog, courses, experiment
+from .auth import Principal, can_view, get_principal, me, public_config, require_service
+from .pgstore import PostgresStore  # noqa: F401 (реэкспорт для тестов)
 from .store import Change, MemoryStore, RedisStore, Store, UserState  # noqa: F401 (реэкспорт для тестов)
 
 arena.register()   # встроенный курс «Код-арена»: интерактивные задачи с роботом и змейкой
@@ -62,12 +64,16 @@ def default_condition(user_id: str) -> str:
 
 
 def make_store() -> Store:
+    if os.getenv("DATABASE_URL"):
+        return PostgresStore(os.environ["DATABASE_URL"])
     url = os.getenv("REDIS_URL")
     return RedisStore(url) if url else MemoryStore()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if hasattr(app.state.store, "migrate"):
+        await app.state.store.migrate()   # схемы edu, gam, exp создаются при первом старте
     await courses.load_all(app.state.store)
     from .seed import seed, seed_campus
     demo = os.getenv("NIRM_DEMO") == "1"
@@ -256,7 +262,7 @@ def _page(page: int, size: int) -> tuple[int, int]:
 
 # ---------- события (контракт для шины и нагрузочного теста) ----------
 
-@app.post("/events/submission", response_model=SubmissionResult)
+@app.post("/events/submission", response_model=SubmissionResult, dependencies=[Depends(require_service)])
 async def on_submission(ev: SubmissionEvent) -> SubmissionResult:
     async with _lock(ev.user_id):
         return await process(_store(), ev.user_id, ev.task_id, ev.solved, ev.attempts, now=_now())
@@ -312,6 +318,7 @@ async def list_tasks(
     user = me(p, user)
     _course_or_404(course)
     await campus.ensure_enrolled(p, user, course)
+    await experiment.require_ready(p, user)
     store = _store()
     s = await store.get_state(user)
     cond = await _condition(store, user)
@@ -393,6 +400,7 @@ async def answer(task_id: str, body: AnswerIn, p: Principal = P) -> AnswerResult
     uid = me(p, body.user_id)
     if task_id not in catalog.CATALOG:
         raise HTTPException(404, f"Задача {task_id} не найдена")
+    await experiment.require_ready(p, uid)
     store = _store()
     async with _lock(uid):
         s = await store.get_state(uid)
@@ -419,6 +427,7 @@ async def give_up(task_id: str, body: UserIn, p: Principal = P) -> dict:
     uid = me(p, body.user_id)
     if task_id not in catalog.CATALOG:
         raise HTTPException(404, f"Задача {task_id} не найдена")
+    await experiment.require_ready(p, uid)
     store = _store()
     async with _lock(uid):
         s = await store.get_state(uid)
@@ -469,7 +478,9 @@ async def whoami(user: str | None = Query(None, pattern=USER_ID), p: Principal =
     role = p.role if p.authenticated else "student"
     await campus.remember(uid, name=p.name, email=p.email, role=role if p.authenticated else None)
     enr = await campus.enrollment(uid)
+    exp = experiment.stage_of(await _store().exp_get(uid), await experiment._post_open()) if experiment.enabled() else "off"
     return out | {
+        "experiment": exp,
         "enrolled": enr["enrolled"], "credits": {"limit": enr["limit"], "used": enr["used"]}, "group": enr["group"],
         "name": p.name or uid, "email": p.email, "role": role,
         "roles": sorted(p.roles) if p.authenticated else [], "auth": public_config()["auth"],
@@ -509,6 +520,7 @@ async def recommend(user: str | None = Query(None, pattern=USER_ID),
     user = me(p, user)
     _course_or_404(course)
     await campus.ensure_enrolled(p, user, course)
+    await experiment.require_ready(p, user)
     store = _store()
     s = await store.get_state(user)
     cond = await _condition(store, user)
@@ -525,6 +537,8 @@ app.include_router(courses.admin)
 app.include_router(campus.student)
 app.include_router(campus.teacher)
 app.include_router(campus.admin)
+app.include_router(experiment.student)
+app.include_router(experiment.teacher)
 
 from . import analytics  # noqa: E402
 

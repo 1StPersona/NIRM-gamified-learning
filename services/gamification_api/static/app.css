@@ -544,3 +544,40 @@ body[data-role="admin"] { --q-grad: linear-gradient(135deg, #1e1b4b 0%, #4338ca 
 .nq-switch b { font-weight: 500; font-size: var(--fs-2); color: var(--muted); }
 .nq-home > * { min-width: 0; }
 .nq-pick-row span { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- исследование: согласие, тесты, анкеты ---------- */
+.nq-study { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.nq-study-card { padding: 24px 28px; }
+.nq-study-card p { line-height: 1.6; margin: 0 0 12px; }
+.nq-study-card .nq-actions { margin-top: 18px; }
+.nq-stepper { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; }
+.nq-stepper li { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px;
+  background: var(--s1); border: 1px solid var(--border); color: var(--text-2, inherit); font-size: var(--fs-2, 13px); }
+.nq-stepper li span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--s2, var(--border)); font-weight: 700; font-size: 12px; }
+.nq-stepper li.now { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.nq-stepper li.now span { background: var(--q-grad); color: var(--q-on-grad); }
+.nq-stepper li.done span { background: var(--q-grad-green); color: var(--q-on-grad); }
+.nq-q { border: 0; padding: 16px 0; margin: 0; border-top: 1px solid var(--border); }
+.nq-q-h { margin-bottom: 8px; }
+.nq-q .nq-code { margin: 8px 0 0; }
+.nq-likert { display: flex; flex-direction: column; }
+.nq-likert-row { border: 0; margin: 0; padding: 12px 0; border-top: 1px solid var(--border); display: flex;
+  justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.nq-likert-t { flex: 1 1 320px; max-width: 460px; }
+.nq-likert-scale { display: flex; gap: 6px; margin-left: auto; }
+.nq-likert-scale label { cursor: pointer; }
+.nq-likert-scale input { position: absolute; opacity: 0; pointer-events: none; }
+.nq-likert-scale span { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--s1); font-weight: 600; }
+.nq-likert-scale label:hover span { border-color: var(--border-strong); }
+.nq-likert-scale input:checked + span { background: var(--q-grad); color: var(--q-on-grad); border-color: transparent; }
+.nq-likert-scale input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nq-study-banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 16px 20px; margin-bottom: 16px; border-color: var(--accent); background: var(--accent-soft); }
+@media (max-width: 600px) {
+  .nq-study-card { padding: 18px 16px; }
+  .nq-likert-scale span { width: 30px; height: 30px; }
+  .nq-likert-t { max-width: none; }
+}
+.nq-study-card .nq-hero-t { max-width: none; }

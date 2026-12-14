@@ -4,14 +4,19 @@
 - OIDC_ISSUER задан: каждый запрос к /api/ несёт `Authorization: Bearer <JWT>` от Keycloak.
   Пользователь = preferred_username, роли = realm_access.roles (student, teacher, admin).
   Идентификатор из запроса (?user=, user_id в теле) игнорируется: студент действует только за себя.
-- OIDC_ISSUER не задан (разработка, тесты, нагрузочный стенд): пользователь берётся из запроса,
-  раздел преподавателя закрывается только TEACHER_TOKEN, если он задан.
+- OIDC_ISSUER не задан: сервис работает без входа ТОЛЬКО при явном NIRM_DEV_NO_AUTH=1 (разработка,
+  тесты, нагрузочный стенд). Тогда пользователь берётся из запроса, раздел преподавателя закрывается
+  TEACHER_TOKEN, если он задан. Без этого флага и без Keycloak все запросы к /api/ получают 401:
+  так нельзя случайно выкатить сервис, где опыт начисляется кому угодно без входа.
+- POST /events/submission (шина / нагрузочный тест) принимает только заголовок X-Service-Token,
+  равный EVENTS_TOKEN. Без EVENTS_TOKEN он открыт лишь в режиме разработки NIRM_DEV_NO_AUTH=1.
 
 Ключи подписи берутся из JWKS Keycloak (OIDC_JWKS_URL, по умолчанию <issuer>/protocol/openid-connect/certs).
 Внутри docker-compose адрес JWKS отличается от публичного issuer, поэтому они заданы раздельно.
 """
 from __future__ import annotations
 
+import hmac
 import os
 import re
 from dataclasses import dataclass, field
@@ -44,9 +49,14 @@ def oidc_enabled() -> bool:
     return bool(os.getenv("OIDC_ISSUER"))
 
 
+def dev_no_auth() -> bool:
+    """Режим разработки без входа: только явным флагом и только без Keycloak."""
+    return not oidc_enabled() and os.getenv("NIRM_DEV_NO_AUTH") == "1"
+
+
 def public_config() -> dict:
     return {
-        "auth": "keycloak" if oidc_enabled() else "none",
+        "auth": "keycloak" if oidc_enabled() else "none" if dev_no_auth() else "off",
         "issuer": os.getenv("OIDC_PUBLIC_ISSUER") or os.getenv("OIDC_ISSUER"),
         "client_id": os.getenv("OIDC_CLIENT_ID", "nirm-web"),
     }
@@ -85,6 +95,8 @@ def principal_from_claims(claims: dict) -> Principal:
 
 async def get_principal(request: Request) -> Principal:
     if not oidc_enabled():
+        if not dev_no_auth():
+            raise HTTPException(401, "Вход не настроен: задайте OIDC_ISSUER (Keycloak) или NIRM_DEV_NO_AUTH=1 для разработки")
         return Principal()
     h = request.headers.get("authorization", "")
     if not h.lower().startswith("bearer "):
@@ -122,3 +134,14 @@ def require_roles(*roles: str):
             raise HTTPException(403, "Раздел доступен только преподавателю")
         return p
     return dep
+
+
+async def require_service(x_service_token: str | None = Header(None)) -> None:
+    """Сервисный вызов (шина событий, нагрузочный тест): заголовок X-Service-Token = EVENTS_TOKEN."""
+    expected = os.getenv("EVENTS_TOKEN")
+    if expected:
+        if not x_service_token or not hmac.compare_digest(x_service_token, expected):
+            raise HTTPException(401, "Нужен сервисный токен (X-Service-Token)")
+        return
+    if not dev_no_auth():
+        raise HTTPException(403, "Приём событий закрыт: задайте EVENTS_TOKEN")

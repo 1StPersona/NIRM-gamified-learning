@@ -1,18 +1,24 @@
-# Тестовая среда (staging): образ, собранный в CI, + отдельный Redis.
+# Тестовая среда (staging): образ, собранный в CI, + отдельный PostgreSQL.
 # Порт 8080, чтобы не пересекаться с локальной разработкой (8000).
+# Входа (Keycloak) здесь нет, поэтому API для пользователей закрыт; smoke-тест шлёт событие
+# с сервисным токеном, как это делает шина.
 services:
-  redis:
-    image: redis:7.0
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: questory
+      POSTGRES_USER: questory
+      POSTGRES_PASSWORD: staging
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "pg_isready -U questory -d questory"]
       interval: 2s
-      retries: 10
+      retries: 20
   gamification:
     image: gamification:${IMAGE_TAG:-latest}
     environment:
-      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://questory:staging@postgres:5432/questory
+      EVENTS_TOKEN: ${EVENTS_TOKEN:-staging-smoke}
     ports: ["8080:8000"]
     depends_on:
-      redis:
+      postgres:
         condition: service_healthy
