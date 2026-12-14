@@ -1,0 +1,40 @@
+@startuml
+!include _style.iuml
+left to right direction
+actor "Студент" as S
+actor "Преподаватель" as T
+actor "Администратор" as A
+actor "Исследователь" as R
+actor "Keycloak" as KC <<система>>
+actor "MS Teams" as MT <<система>>
+
+rectangle "Геймифицированная платформа обучения программированию" {
+  usecase "Войти в систему" as UC0
+  usecase "Просмотреть карту квестов" as UC1
+  usecase "Решить квест\n(написать и отправить код)" as UC2
+  usecase "Получить вердикт\nпо тестам" as UC3
+  usecase "Получить XP, уровень,\nзначки" as UC4
+  usecase "Получить задачу\nподходящей сложности" as UC5
+  usecase "Просмотреть профиль\nи лидерборд" as UC6
+  usecase "Создать курс и квест\n(условие, тесты, награды)" as UC7
+  usecase "Просмотреть прогресс\nгруппы" as UC8
+  usecase "Управлять пользователями\nи ролями" as UC9
+  usecase "Назначить условие\nэксперимента (К/СГ/АГ)" as UC10
+  usecase "Выгрузить метрики\nвовлечённости (EI)" as UC11
+}
+S --> UC0
+S --> UC1
+S --> UC2
+S --> UC6
+UC2 ..> UC3 : <<include>>
+UC2 ..> UC4 : <<include>>
+UC5 .> UC1 : <<extend>>
+T --> UC0
+T --> UC7
+T --> UC8
+A --> UC9
+A --> UC10
+R --> UC11
+UC0 --> KC
+UC4 --> MT
+@enduml

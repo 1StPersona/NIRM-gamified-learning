@@ -1,0 +1,120 @@
+@startuml
+!include _style.iuml
+skinparam linetype ortho
+hide methods
+package "identity (Keycloak + профиль)" {
+  entity users {
+    * id : uuid <<PK>>
+    --
+    keycloak_sub : text
+    display_name : text
+    role : student | teacher | admin
+    group_id : uuid <<FK>>
+  }
+  entity groups {
+    * id : uuid <<PK>>
+    --
+    name : text
+    course_id : uuid <<FK>>
+  }
+}
+package "content" {
+  entity courses {
+    * id : uuid <<PK>>
+    --
+    title : text
+    syllabus_file : text (MinIO)
+  }
+  entity topics {
+    * id : uuid <<PK>>
+    --
+    course_id : uuid <<FK>>
+    title : text
+    position : int
+  }
+  entity tasks {
+    * id : uuid <<PK>>
+    --
+    topic_id : uuid <<FK>>
+    title, story, starter_code : text
+    difficulty_label : int
+    status : draft | published
+  }
+  entity test_cases {
+    * id : uuid <<PK>>
+    --
+    task_id : uuid <<FK>>
+    input, expected : text
+    hidden : bool
+  }
+}
+package "submission" {
+  entity submissions {
+    * id : uuid <<PK>>
+    --
+    user_id : uuid
+    task_id : uuid
+    code : text
+    attempt_no : int
+    verdict : accepted | rejected | error
+    created_at : timestamptz
+  }
+}
+package "gamification" {
+  entity user_progress {
+    * user_id : uuid <<PK>>
+    --
+    xp : int
+    theta : float
+    streak_days : int
+    last_active : date
+  }
+  entity task_difficulty {
+    * task_id : uuid <<PK>>
+    --
+    d : float
+    attempts : int
+  }
+  entity badges {
+    * code : text <<PK>>
+    --
+    title, rule : text
+  }
+  entity user_badges {
+    * user_id : uuid <<PK>>
+    * badge_code : text <<PK>>
+    --
+    earned_at : timestamptz
+  }
+}
+package "analytics" {
+  entity events {
+    * id : bigserial <<PK>>
+    --
+    user_id : uuid
+    task_id : uuid
+    type : text
+    payload : jsonb
+    ts : timestamptz
+  }
+  entity assignments {
+    * user_id : uuid <<PK>>
+    --
+    condition : K | SG | AG
+    assigned_at : timestamptz
+  }
+}
+groups ||--o{ users
+courses ||--o{ groups
+courses ||--o{ topics
+topics ||--o{ tasks
+tasks ||--o{ test_cases
+users ||..o{ submissions
+tasks ||..o{ submissions
+users ||..|| user_progress
+tasks ||..|| task_difficulty
+users ||..o{ user_badges
+badges ||--o{ user_badges
+users ||..o{ events
+users ||..o| assignments
+@enduml

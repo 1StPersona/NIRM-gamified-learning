@@ -1,0 +1,47 @@
+@startuml
+!include _style.iuml
+node "Рабочая станция студента" as PC {
+  artifact "Браузер\nReact SPA" as BR
+}
+node "Сервер платформы (Docker Engine, Docker Compose)" as SRV {
+  node "сеть edge" {
+    node "traefik:v3\n:80/:443" as TR
+    node "keycloak:25\n:8080" as KCn
+    node "frontend\n(nginx + SPA)" as FE
+  }
+  node "сеть backend" {
+    node "content-svc" as CSn
+    node "submission-svc" as SSn
+    node "gamification-svc\n:8000" as GSn
+    node "analytics-svc" as ASn
+    node "notification-svc" as NSn
+    node "judge-worker\n(--network none)" as JWn
+  }
+  node "сеть data" {
+    database "postgres:16\nvolume pgdata" as PGn
+    database "redis:7" as RDn
+    queue "rabbitmq:3" as MQn
+    database "minio" as MNn
+  }
+}
+cloud "Microsoft Teams" as TMS
+node "GitHub Actions\n(CI: тесты, сборка образа,\ndeploy-staging)" as CI
+
+BR --> TR : HTTPS
+TR --> FE
+TR --> KCn
+TR --> CSn
+TR --> SSn
+TR --> GSn
+SSn --> MQn
+MQn --> JWn
+MQn --> GSn
+MQn --> ASn
+MQn --> NSn
+GSn --> RDn
+CSn --> PGn
+ASn --> PGn
+CSn --> MNn
+NSn --> TMS : HTTPS webhook
+CI ..> SRV : docker image
+@enduml
