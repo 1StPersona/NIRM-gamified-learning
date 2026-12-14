@@ -679,6 +679,14 @@ SEED_PLAN = {
 
 async def seed_classification(store) -> None:
     """Направления, навыки, две программы и классификация стартовых курсов. Только если направлений ещё нет."""
+    from .pgstore import NotReadyError
+    try:
+        await _seed_classification(store)
+    except NotReadyError:
+        pass   # PostgreSQL без таблиц классификации: стартуем без неё
+
+
+async def _seed_classification(store) -> None:
     if await store.list_docs("categories"):
         return
     now = _now()

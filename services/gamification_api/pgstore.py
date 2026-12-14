@@ -49,6 +49,15 @@ TASK_COLS = {"id", "kind", "title", "topic", "question", "code", "answer", "expl
              "options", "accept", "arena"}
 
 
+# Документы классификации предметов (programs.py). Пока таблицы edu для них не утверждены, в PostgreSQL
+# они читаются как пустые, а запись отклоняется: приложение работает как раньше, без классификации.
+CLASSIFICATION_KINDS = frozenset({"programs", "categories", "skills", "course_meta", "program_courses"})
+
+
+class NotReadyError(RuntimeError):
+    """Возможность ещё не включена для этого хранилища."""
+
+
 def _audit(by: str = APP) -> dict:
     return {"create_by": by, "update_by": by, "create_app": APP, "update_app": APP}
 
@@ -511,6 +520,8 @@ class PostgresStore:
     # ---------- документы платформы: люди, группы, запись, настройки курсов ----------
 
     async def list_docs(self, kind):
+        if kind in CLASSIFICATION_KINDS:   # таблицы классификации ещё не заведены: читаем как пустые
+            return []
         async with self._conn() as cur:
             if kind == "people":
                 await cur.execute("""SELECT login, full_name, email, role_cache, create_at, last_login_at FROM edu.person
@@ -532,6 +543,8 @@ class PostgresStore:
         raise KeyError(f"Неизвестный вид документа: {kind}")
 
     async def get_doc(self, kind, doc_id):
+        if kind in CLASSIFICATION_KINDS:
+            return None
         async with self._conn() as cur:
             if kind == "people":
                 await cur.execute("""SELECT login, full_name, email, role_cache, create_at, last_login_at FROM edu.person
@@ -600,6 +613,8 @@ class PostgresStore:
                 "updated_at": _iso(max((u for _, u in rows), default=None)), "_any": any_rows} if any_rows else {"id": login, "courses": []}
 
     async def save_doc(self, kind, doc):
+        if kind in CLASSIFICATION_KINDS:
+            raise NotReadyError("Классификация предметов в PostgreSQL ещё не включена: таблицы ждут утверждения")
         async with self._conn() as cur:
             if kind == "people":
                 pid = await self._person(cur, doc["id"], doc.get("name"))
@@ -694,6 +709,8 @@ class PostgresStore:
                  doc["id"], doc["id"], APP, APP))
 
     async def delete_doc(self, kind, doc_id):
+        if kind in CLASSIFICATION_KINDS:
+            return
         async with self._conn() as cur:
             if kind == "groups":
                 await cur.execute("SELECT id FROM edu.study_group WHERE code = %s", (doc_id,))

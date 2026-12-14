@@ -27,7 +27,7 @@ from gamification import adaptive, progression
 
 from . import arena, campus, catalog, courses, experiment, lessons, programs, semesters
 from .auth import Principal, can_view, get_principal, me, public_config, require_service
-from .pgstore import PostgresStore  # noqa: F401 (реэкспорт для тестов)
+from .pgstore import NotReadyError, PostgresStore  # noqa: F401 (реэкспорт для тестов)
 from .store import Change, MemoryStore, RedisStore, Store, UserState  # noqa: F401 (реэкспорт для тестов)
 
 arena.register()   # встроенный курс «Код-арена»: интерактивные задачи с роботом и змейкой
@@ -89,6 +89,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="gamification-service", lifespan=lifespan)
+
+
+@app.exception_handler(NotReadyError)
+async def _not_ready(_request, exc: NotReadyError):
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"detail": str(exc)}, status_code=503)
 app.state.store = make_store()
 app.state.clock = lambda: datetime.now(timezone.utc)
 app.state.rng = random.Random()
