@@ -753,3 +753,15 @@ body[data-role="admin"] { --q-grad: linear-gradient(135deg, #1e1b4b 0%, #4338ca 
 .nq-prose pre.nq-code { overflow-x: auto; max-width: 100%; }
 .nq-lesson-foot .btn { white-space: normal; max-width: 100%; height: auto; min-height: 32px; }
 .card-h:has(#t-theory) { flex-wrap: wrap; gap: 8px; } .card-h:has(#t-theory) > .row { flex-wrap: wrap; }
+
+/* подвал карточки курса: одна линия, кнопки не выходят за край, подвал прижат к низу */
+.nq-course-foot { align-items: center; flex-wrap: wrap; gap: 8px; min-height: 44px; padding-top: 12px; border-top: 1px solid var(--border); }
+.nq-course-foot .btn { flex-shrink: 0; white-space: nowrap; }
+.nq-course-foot .btn svg { width: 14px; height: 14px; }
+.nq-foot-start { margin-right: auto; }
+.nq-foot-end { margin-left: auto; }
+.nq-foot-start + .nq-foot-end { margin-left: 0; }
+.nq-course-foot .chip { white-space: nowrap; }
+.nq-cover-tag { position: absolute; bottom: 14px; right: 12px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
+  font-size: var(--fs-1); font-weight: 600; background: var(--q-glass-2); color: var(--q-on-grad); backdrop-filter: blur(4px); }
+.nq-cover-tag svg { width: 12px; height: 12px; }

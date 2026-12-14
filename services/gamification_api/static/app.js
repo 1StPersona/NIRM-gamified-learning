@@ -1993,7 +1993,7 @@
         <div class="nq-sec-h"><h2>Пройденные предметы</h2><span class="muted num">${x.credits} ${plural(x.credits, "кредит", "кредита", "кредитов")}</span></div>
         ${x.courses.length ? `<div class="nq-course-grid wide">${x.courses.map((c, i) => `<article class="card nq-course">
           <div class="nq-course-cover ${coverClass(c, i)}"><div class="nq-course-ic" aria-hidden="true">${courseIcon(c)}</div><span class="chip">${c.credits} кр.</span></div>
-          <div class="nq-course-body"><h3>${esc(c.title)}</h3><div class="nq-course-foot"><span class="chip chip-gray">Пройден</span><span style="flex:1"></span>
+          <div class="nq-course-body"><h3>${esc(c.title)}</h3><div class="nq-course-foot"><span class="chip chip-gray nq-foot-start">Пройден</span>
             <a class="btn btn-secondary btn-sm" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Открыть задания</a></div></div></article>`).join("")}</div>`
           : emptyArt("Здесь пусто", "В этом семестре у вас не было предметов")}`;
       $view.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => setCourse(a.dataset.go));
@@ -2025,21 +2025,20 @@
           const can = ph.can_add && c.open && c.credits <= e.left;
           return `<article class="card nq-course${c.is_enrolled ? " current" : ""}">
             <div class="nq-course-cover ${coverClass(c, i)}"><div class="nq-course-ic" aria-hidden="true">${courseIcon(c)}</div>
-              <span class="chip">${c.credits} ${plural(c.credits, "кредит", "кредита", "кредитов")}</span></div>
+              <span class="chip">${c.credits} ${plural(c.credits, "кредит", "кредита", "кредитов")}</span>
+              ${c.is_enrolled ? `<span class="nq-cover-tag">${ICON.check} Вы записаны</span>` : c.past_term ? `<span class="nq-cover-tag">Пройден · ${esc(c.past_term)}</span>` : ""}</div>
             <div class="nq-course-body">
               <h3>${esc(c.title)}</h3>
               <div class="nq-sub">${esc(c.teacher || "Questory")} · ${c.tasks} ${plural(c.tasks, "задача", "задачи", "задач")} · записано ${c.enrolled}</div>
               <p class="nq-clamp muted">${esc(c.description || "")}</p>
               <div class="nq-course-foot">
-                ${c.is_enrolled ? `<span class="chip chip-green">Вы записаны</span><span class="spacer" style="flex:1"></span>
-                  ${ph.can_drop ? `<button class="btn btn-ghost btn-sm" type="button" data-drop="${esc(c.id)}">${ph.code === "change" ? "Заменить" : "Отписаться"}</button>` : ""}
-                  <a class="btn btn-primary btn-sm" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Учиться</a>`
-                : c.past_term ? `<span class="chip chip-gray">Пройден · ${esc(c.past_term)}</span><span style="flex:1"></span>
-                  <a class="btn btn-secondary btn-sm" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Задания</a>`
+                ${c.is_enrolled ? `${ph.can_drop ? `<button class="btn btn-ghost btn-sm nq-foot-start" type="button" data-drop="${esc(c.id)}">${ph.code === "change" ? "Заменить" : "Отписаться"}</button>` : ""}
+                  <a class="btn btn-primary btn-sm nq-foot-end" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Учиться ${ICON.next}</a>`
+                : c.past_term ? `<a class="btn btn-secondary btn-sm nq-foot-end" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Задания</a>`
                 : !c.open ? '<span class="chip chip-gray">Запись на курс закрыта</span>'
                 : !ph.can_add ? `<span class="chip chip-gray">${lockedNote}</span>`
-                : `<span class="nq-sub">${can ? "" : `Не хватает ${c.credits - e.left} ${plural(c.credits - e.left, "кредита", "кредитов", "кредитов")}`}</span><span style="flex:1"></span>
-                  <button class="btn btn-primary btn-sm" type="button" data-enroll="${esc(c.id)}"${can ? "" : " disabled"}>${ICON.plus} Записаться</button>`}
+                : `${can ? "" : `<span class="nq-sub nq-foot-start">Не хватает ${c.credits - e.left} ${plural(c.credits - e.left, "кредита", "кредитов", "кредитов")}</span>`}
+                  <button class="btn btn-primary btn-sm nq-foot-end" type="button" data-enroll="${esc(c.id)}"${can ? "" : " disabled"}>${ICON.plus} Записаться</button>`}
               </div></div></article>`;
         }).join("")}</div>` : emptyArt("Здесь пусто", filter === "mine" ? "Вы ещё не записались ни на один курс" : "Все доступные курсы уже выбраны")}`;
       const act = async (fn, okText) => {
