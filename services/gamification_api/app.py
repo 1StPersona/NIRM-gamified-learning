@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from gamification import adaptive, progression
 
-from . import arena, campus, catalog, courses, experiment, lessons, semesters
+from . import arena, campus, catalog, courses, experiment, lessons, programs, semesters
 from .auth import Principal, can_view, get_principal, me, public_config, require_service
 from .pgstore import PostgresStore  # noqa: F401 (реэкспорт для тестов)
 from .store import Change, MemoryStore, RedisStore, Store, UserState  # noqa: F401 (реэкспорт для тестов)
@@ -84,6 +84,7 @@ async def lifespan(app: FastAPI):
     if os.getenv("NIRM_SEED_SEMESTERS", "1") == "1":
         await seed_semesters(app.state.store)   # сроки регистрации стартовых семестров
     await seed_lessons(app.state.store)        # теория стартовых курсов, если её ещё нет
+    await programs.seed_classification(app.state.store)   # направления, программы, классификация стартовых курсов
     yield
 
 
@@ -553,6 +554,9 @@ app.include_router(campus.student)
 app.include_router(campus.teacher)
 app.include_router(campus.admin)
 app.include_router(semesters.admin)
+app.include_router(programs.student)
+app.include_router(programs.teacher)
+app.include_router(programs.admin)
 app.include_router(lessons.public)
 app.include_router(lessons.admin)
 app.include_router(experiment.student)
