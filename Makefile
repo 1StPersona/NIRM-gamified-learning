@@ -29,4 +29,12 @@ load:          # сервис должен быть запущен (make up)
 report:
 	$(PY) -m bench.report
 
-.PHONY: install test simulate policies analyze micro up load report
+realdata:      # открытые датасеты: ASSISTments 2009, KDD Cup 2010, OULAD
+	$(PY) -m pip install -r requirements-realdata.txt
+	$(PY) -m realdata.fetch
+	$(PY) -m realdata.elo_logs
+	$(PY) -m realdata.oulad_engagement
+	$(PY) -m realdata.codeworkout
+	$(PY) -m realdata.report
+
+.PHONY: install test simulate policies analyze micro up load report realdata

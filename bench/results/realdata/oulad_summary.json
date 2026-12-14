@@ -1,0 +1,226 @@
+{
+ "tables": {
+  "student": [
+   32593,
+   12
+  ],
+  "student_vle": [
+   10655280,
+   6
+  ],
+  "vle": [
+   6364,
+   6
+  ],
+  "assessment": [
+   206,
+   6
+  ],
+  "student_assessment": [
+   173912,
+   5
+  ],
+  "student_registration": [
+   32593,
+   5
+  ]
+ },
+ "windows": {
+  "2": {
+   "n_train": 18765,
+   "n_test": 9363,
+   "pass_rate_test": 0.5828260173021468,
+   "share_with_due": 0.0,
+   "ei_default_auc": 0.6663914384968136,
+   "auc_activity_only": 0.6665837205481463,
+   "auc_completion_only": 0.5,
+   "auc_stability_only": 0.6572178933543739,
+   "logreg_auc": 0.6620423032710889,
+   "logreg_brier": 0.22825582532717925,
+   "learned_weights": {
+    "activity": 0.116,
+    "completion": 0.457,
+    "stability": 0.427
+   },
+   "gboost_auc": 0.6726917310320102,
+   "gboost_brier": 0.22280074497254065,
+   "gboost_n_features": 23,
+   "pass_rate_by_ei_quintile": [
+    0.374,
+    0.507,
+    0.59,
+    0.663,
+    0.78
+   ],
+   "ei_range_by_quintile": [
+    [
+     0.33,
+     0.365
+    ],
+    [
+     0.365,
+     0.409
+    ],
+    [
+     0.409,
+     0.466
+    ],
+    [
+     0.466,
+     0.555
+    ],
+    [
+     0.555,
+     0.93
+    ]
+   ]
+  },
+  "4": {
+   "n_train": 18334,
+   "n_test": 9219,
+   "pass_rate_test": 0.5919297103807354,
+   "share_with_due": 0.8114762989478251,
+   "ei_default_auc": 0.6711319087697085,
+   "auc_activity_only": 0.6638510720857876,
+   "auc_completion_only": 0.5755884510839518,
+   "auc_stability_only": 0.6734453414092313,
+   "logreg_auc": 0.6681403699719142,
+   "logreg_brier": 0.23175229164392355,
+   "learned_weights": {
+    "activity": 0.026,
+    "completion": 0.555,
+    "stability": 0.419
+   },
+   "gboost_auc": 0.6921237782179306,
+   "gboost_brier": 0.22664748973002552,
+   "gboost_n_features": 25,
+   "pass_rate_by_ei_quintile": [
+    0.363,
+    0.537,
+    0.61,
+    0.664,
+    0.786
+   ],
+   "ei_range_by_quintile": [
+    [
+     0.0,
+     0.357
+    ],
+    [
+     0.357,
+     0.464
+    ],
+    [
+     0.464,
+     0.522
+    ],
+    [
+     0.522,
+     0.61
+    ],
+    [
+     0.61,
+     1.0
+    ]
+   ]
+  },
+  "8": {
+   "n_train": 17651,
+   "n_test": 8881,
+   "pass_rate_test": 0.6144578313253012,
+   "share_with_due": 0.9214052471568517,
+   "ei_default_auc": 0.7273953575447123,
+   "auc_activity_only": 0.6949893356984684,
+   "auc_completion_only": 0.6579038337537828,
+   "auc_stability_only": 0.7050526129090818,
+   "logreg_auc": 0.721895423052617,
+   "logreg_brier": 0.20076587985993666,
+   "learned_weights": {
+    "activity": 0.0,
+    "completion": 0.534,
+    "stability": 0.466
+   },
+   "gboost_auc": 0.7614767012360014,
+   "gboost_brier": 0.18945390473874318,
+   "gboost_n_features": 30,
+   "pass_rate_by_ei_quintile": [
+    0.284,
+    0.583,
+    0.631,
+    0.73,
+    0.844
+   ],
+   "ei_range_by_quintile": [
+    [
+     0.0,
+     0.307
+    ],
+    [
+     0.307,
+     0.452
+    ],
+    [
+     0.452,
+     0.515
+    ],
+    [
+     0.515,
+     0.603
+    ],
+    [
+     0.603,
+     1.0
+    ]
+   ]
+  },
+  "12": {
+   "n_train": 17161,
+   "n_test": 8572,
+   "pass_rate_test": 0.6366075594960336,
+   "share_with_due": 1.0,
+   "ei_default_auc": 0.7504703488031776,
+   "auc_activity_only": 0.7045415036748712,
+   "auc_completion_only": 0.6845667175827592,
+   "auc_stability_only": 0.7192015144816721,
+   "logreg_auc": 0.7482722207858257,
+   "logreg_brier": 0.19088080430163504,
+   "learned_weights": {
+    "activity": 0.0,
+    "completion": 0.618,
+    "stability": 0.382
+   },
+   "gboost_auc": 0.7666285751935974,
+   "gboost_brier": 0.19058973287318065,
+   "gboost_n_features": 34,
+   "pass_rate_by_ei_quintile": [
+    0.275,
+    0.588,
+    0.701,
+    0.76,
+    0.86
+   ],
+   "ei_range_by_quintile": [
+    [
+     0.0,
+     0.321
+    ],
+    [
+     0.321,
+     0.457
+    ],
+    [
+     0.457,
+     0.51
+    ],
+    [
+     0.51,
+     0.592
+    ],
+    [
+     0.592,
+     1.0
+    ]
+   ]
+  }
+ }
+}
