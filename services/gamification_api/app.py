@@ -507,11 +507,23 @@ async def leaderboard_page(
     store = _store()
     off, lim = _page(page, size)
     rows = await store.top(lim, off, condition)
-    return {
-        "items": [{"rank": off + i + 1, "user_id": u, "xp": x, "level": progression.level_for_xp(max(x, 0))}
-                  for i, (u, x) in enumerate(rows)],
-        "total": await store.users_total(condition), "page": page, "size": size,
-    }
+    today = _now().date()
+    week_ago = (_now() - timedelta(days=7)).isoformat(timespec="seconds")
+    items = []
+    for i, (u, x) in enumerate(rows):
+        s = await store.get_state(u)
+        _, hist = await store.history(u, 0, 100)
+        person = await store.get_doc("people", u) or {}
+        level = progression.level_for_xp(max(x, 0))
+        lo, hi = progression.xp_to_reach(level), progression.xp_to_reach(level + 1)
+        items.append({
+            "rank": off + i + 1, "user_id": u, "name": person.get("name") or u, "xp": x, "level": level,
+            "level_pct": round(100 * (x - lo) / (hi - lo)) if hi > lo else 100,
+            "solved": len(s.solved), "streak": _current_streak(s, today), "badges": len(s.badges),
+            # опыт за последние 7 дней: показывает, кто растёт сейчас, а не только кто давно набрал
+            "xp_week": sum(int(e.get("xp") or 0) for e in hist if (e.get("ts") or "") >= week_ago),
+        })
+    return {"items": items, "total": await store.users_total(condition), "page": page, "size": size}
 
 
 @app.get("/api/recommend")

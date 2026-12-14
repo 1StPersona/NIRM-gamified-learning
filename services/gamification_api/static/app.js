@@ -863,7 +863,7 @@
   // ---------- вкладка «Рейтинг» ----------
   async function viewLeaderboard(params, rid) {
     const page = Math.max(1, +params.get("page") || 1);
-    $view.innerHTML = `<div class="card card-table">
+    $view.innerHTML = `<div class="card card-table nq-lb-card">
       <div class="list-filters spread"><span class="muted" id="lb-me">Рейтинг по опыту за все решённые задачи</span>
         <button class="btn btn-secondary btn-sm" type="button" id="lb-refresh">${ICON.refresh} Обновить</button></div>
       <div id="lb">${loading("рейтинг")}</div></div>`;
@@ -883,12 +883,23 @@
           '<a class="btn btn-secondary btn-sm" href="#/tasks" style="text-decoration:none">К заданиям</a>');
         return;
       }
-      $lb.innerHTML = `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Место</th><th>Студент</th><th>Уровень</th><th class="right">Опыт</th></tr></thead>
-        <tbody>${data.items.map((r) => `<tr class="${r.user_id === S.user ? "nq-me" : ""}">
-          <td>${medal(r.rank)}</td>
-          <td>${esc(r.user_id)}${r.user_id === S.user ? ' <span class="chip chip-blue">Вы</span>' : ""}</td>
-          <td><span class="nq-lvl">${r.level}</span></td>
-          <td class="right num">${n(r.xp)} XP</td></tr>`).join("")}</tbody></table></div>
+      const best = Math.max(1, ...data.items.map((r) => r.xp_week || 0));
+      const ini = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+      $lb.innerHTML = `<ol class="nq-lb" aria-label="Рейтинг">${data.items.map((r) => `<li class="nq-lb-row${r.user_id === S.user ? " nq-me" : ""}">
+          <span class="nq-lb-rank">${medal(r.rank)}</span>
+          <span class="nq-avatar sm" aria-hidden="true">${esc(ini(r.name))}</span>
+          <span class="nq-lb-who"><span class="nq-title">${esc(r.name)}${r.user_id === S.user ? ' <span class="chip chip-blue">Вы</span>' : ""}</span>
+            <span class="nq-lb-facts">
+              <span title="Решено задач">${ICON.check} ${r.solved}</span>
+              <span title="Серия дней подряд" class="${r.streak ? "on" : ""}">${ICON.fire} ${r.streak}</span>
+              <span title="Значков">${ICON.gem} ${r.badges}</span></span></span>
+          <span class="nq-lb-level" title="Уровень ${r.level}: ${r.level_pct} % до следующего">
+            <span class="nq-lvl">${r.level}</span><span class="nq-bar"><span style="width:${r.level_pct}%"></span></span></span>
+          <span class="nq-lb-week" title="Опыт за последние 7 дней">
+            <span class="nq-spark"><span style="width:${Math.round(100 * (r.xp_week || 0) / best)}%"></span></span>
+            <span class="num ${r.xp_week ? "up" : "muted2"}">${r.xp_week ? "+" + n(r.xp_week) : "0"}</span></span>
+          <span class="nq-lb-xp num">${n(r.xp)}<small> XP</small></span></li>`).join("")}</ol>
+        <div class="nq-lb-legend nq-sub">${ICON.fire} серия дней · ${ICON.gem} значки · полоска — путь до следующего уровня · <b>+XP</b> — опыт за 7 дней</div>
         ${pager(page, data.size, data.total, (i) => hashWith("#/leaderboard", { page: i }))}`;
     };
     document.getElementById("lb-refresh").onclick = load;
@@ -1005,6 +1016,15 @@
   // ---------- вкладка преподавателя «Группа» ----------
   const COND = { control: "К", static: "СГ", adaptive: "АГ" };
   const COND_NAME = { control: "без игрового слоя", static: "статическая геймификация", adaptive: "адаптивная геймификация" };
+  // полные названия условий эксперимента: «К / СГ / АГ» без расшифровки непонятны
+  const COND_FULL = { control: "Контрольная", static: "Статическая", adaptive: "Адаптивная" };
+  const COND_HINT = {
+    control: "Контрольная группа: только задачи и вердикт, без опыта, уровней, значков и рейтинга. Задачи по порядку сложности.",
+    static: "Статическая геймификация: фиксированный опыт за задачу, уровни, значки, рейтинг. Задачи по порядку сложности.",
+    adaptive: "Адаптивная геймификация: всё из статической, опыт и подбор задач следуют рейтингу Эло (шанс решить ≈ 70 %).",
+  };
+  const condChip = (c) => `<span class="nq-cond ${c}" title="${esc(COND_HINT[c])}"><i aria-hidden="true"></i>${COND_FULL[c]}<small>${COND[c]}</small></span>`;
+  const condLegend = () => `<div class="nq-cond-legend">${Object.keys(COND).map((c) => `<div>${condChip(c)}<span class="nq-sub">${esc(COND_HINT[c].split(": ")[1])}</span></div>`).join("")}</div>`;
 
   async function viewGroup(params, rid) {
     const cond = params.get("condition") || "", q = params.get("q") || "";
@@ -1017,7 +1037,7 @@
             <span class="muted2" style="position:absolute;left:10px;display:flex">${ICON.search}</span>
             <input class="input" id="g-q" type="search" placeholder="Поиск студента" value="${esc(q)}" style="width:100%;padding-left:34px"></label>
           <div class="filter-pills" role="group" aria-label="Условие">
-            ${[["", "Все"], ...Object.entries(COND)].map(([v, l]) =>
+            ${[["", "Все группы"], ...Object.entries(COND_FULL)].map(([v, l]) =>
               `<button type="button" class="filter-pill${cond === v ? " active" : ""}" aria-pressed="${cond === v}" data-c="${v}">${l}</button>`).join("")}
           </div>
           <button class="btn btn-secondary btn-sm" type="button" data-csv="students">Студенты CSV</button>
@@ -1055,8 +1075,8 @@
       const f = (x, k = 2) => (x == null ? "—" : Number(x).toFixed(k).replace(".", ","));
       const r3 = d.rq3.explore;
       $sum.innerHTML = `<div class="nq-grid">${d.conditions.map((c) => `
-        <div class="card"><div class="card-h"><span>Условие ${c.label}</span></div>
-          <div class="nq-sub" style="margin:-6px 0 10px">${esc(COND_NAME[c.condition])}</div>
+        <div class="card"><div class="card-h"><span>${condChip(c.condition)}</span></div>
+          <div class="nq-sub" style="margin:-6px 0 10px">${esc(COND_HINT[c.condition].split(": ")[1])}</div>
           <div class="row" style="align-items:baseline;gap:8px"><span class="nq-big">${f(c.ei_mean)}</span><span class="muted">EI${c.ei_sd != null ? ` ± ${f(c.ei_sd)}` : ""}</span></div>
           <dl class="nq-facts" style="margin:12px 0 0">
             <dt>Студентов</dt><dd>${c.n}</dd>
@@ -1087,14 +1107,14 @@
         return;
       }
       const dt = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit" });
-      $list.innerHTML = `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Студент</th><th>Условие</th>
+      $list.innerHTML = `${condLegend()}<div class="nq-scroll"><table class="tbl"><thead><tr><th>Студент</th><th title="Группа эксперимента">Группа</th>
           <th class="right" title="Индекс вовлечённости за последние 14 дней">EI</th><th class="right">Решено</th>
           <th class="right nq-hide-sm">Активных дней</th><th class="nq-hide-sm">Был</th></tr></thead>
         <tbody>${d.items.map((r) => `<tr>
           <td>${esc(r.user_id)}</td>
           <td><label class="nq-sr" for="c-${esc(r.user_id)}">Условие</label>
-            <select class="select" style="padding:4px 8px" id="c-${esc(r.user_id)}" data-u="${esc(r.user_id)}">
-            ${Object.entries(COND).map(([v, l]) => `<option value="${v}"${v === r.condition ? " selected" : ""}>${l}</option>`).join("")}</select></td>
+            <select class="select nq-cond-sel ${r.condition}" style="padding:4px 8px" id="c-${esc(r.user_id)}" data-u="${esc(r.user_id)}" title="${esc(COND_HINT[r.condition])}">
+            ${Object.keys(COND).map((v) => `<option value="${v}"${v === r.condition ? " selected" : ""}>${COND_FULL[v]} (${COND[v]})</option>`).join("")}</select></td>
           <td class="right num">${r.ei.toFixed(2).replace(".", ",")}</td>
           <td class="right num">${r.solved}</td>
           <td class="right num nq-hide-sm">${r.active_days}</td>
@@ -1106,7 +1126,7 @@
         sel.disabled = true;
         try {
           await api(`/api/teacher/students/${enc(sel.dataset.u)}/condition`, { method: "PUT", data: { condition: sel.value } });
-          msg.innerHTML = `<div class="toast success" style="margin:10px 0" role="status">${esc(sel.dataset.u)}: условие ${COND[sel.value]}. Сводка обновлена.</div>`;
+          msg.innerHTML = `<div class="toast success" style="margin:10px 0" role="status">${esc(sel.dataset.u)} переведён в группу «${COND_FULL[sel.value]}». Сводка обновлена.</div>`;
           loadSummary();
         } catch (e) {
           msg.innerHTML = `<div class="toast error" style="margin:10px 0" role="alert">Не удалось сменить условие: ${esc(e.message)}</div>`;
@@ -1176,6 +1196,23 @@
     };
   }
 
+  function readiness(c) {
+    const ts = c.tasks, d = ts.map((t) => +t.difficulty);
+    const checks = [
+      [!!(c.description || "").trim(), "Есть описание курса"],
+      [ts.length >= 5, `Не меньше 5 задач (сейчас ${ts.length})`],
+      [new Set(ts.map((t) => t.topic || "Общее")).size >= 2, "Задачи разбиты хотя бы на 2 темы"],
+      [d.some((x) => x <= -0.5) && d.some((x) => x >= 0.5), "Есть и лёгкие, и сложные задачи"],
+      [new Set(ts.map((t) => t.kind)).size >= 2, "Разные типы задач"],
+      [ts.filter((t) => (t.explanation || "").trim()).length >= Math.ceil(ts.length / 2) && ts.length > 0, "Пояснения хотя бы у половины задач"],
+    ];
+    const ok = checks.filter((x) => x[0]).length;
+    return `<div class="card"><div class="card-h">Готовность курса · ${ok} из ${checks.length}</div>
+      <div class="nq-bar wide" style="margin-bottom:12px"><span style="width:${Math.round(100 * ok / checks.length)}%"></span></div>
+      <ul class="nq-ready">${checks.map(([on, t]) => `<li class="${on ? "ok" : ""}">${on ? ICON.check : "<i></i>"}${esc(t)}</li>`).join("")}</ul>
+      <div class="nq-sub" style="margin-top:8px">Это подсказки, опубликовать можно и раньше.</div></div>`;
+  }
+
   async function viewCourse(cid, params, rid) {
     $view.innerHTML = loading("курс");
     let c;
@@ -1197,23 +1234,23 @@
             <div class="list-filters spread"><span class="card-h" style="border:0;margin:0;padding:0">Задачи · ${c.tasks.length}</span>
               ${ro ? "" : `<button class="btn btn-primary btn-sm" type="button" id="t-add">Добавить задачу</button>`}</div>
             <div id="t-editor-new"></div>
-            ${c.tasks.length ? `<div class="nq-scroll"><table class="tbl"><thead><tr><th class="nq-hide-sm">№</th><th>Задача</th><th class="nq-hide-sm">Тип</th>
-              <th class="right nq-hide-sm" title="Начальная сложность по шкале Эло">Сложность</th>${ro ? "" : "<th></th>"}</tr></thead>
-              <tbody>${c.tasks.map((t) => `<tr data-tid="${esc(t.id)}">
-                <td class="mono muted nq-hide-sm">${esc(t.id)}</td>
-                <td><span class="nq-title">${esc(t.title)}</span><div class="nq-sub">${esc(t.topic || "Общее")}</div></td>
-                <td class="nq-hide-sm"><span class="chip chip-gray">${KIND_SHORT[t.kind] || t.kind}</span></td>
-                <td class="right num nq-hide-sm">${Number(t.difficulty).toFixed(1).replace(".", ",")}</td>
-                ${ro ? "" : `<td class="right" style="white-space:nowrap"><button class="btn btn-ghost btn-sm" type="button" data-edit="${esc(t.id)}">Изменить</button>
-                  <button class="btn btn-ghost btn-sm" type="button" data-del="${esc(t.id)}" aria-label="Удалить ${esc(t.title)}">Удалить</button></td>`}</tr>
-                <tr data-editor="${esc(t.id)}" hidden><td colspan="5" style="background:var(--s2)"></td></tr>`).join("")}</tbody></table></div>`
+            ${c.tasks.length ? Object.entries(c.tasks.reduce((g, t) => ((g[t.topic || "Общее"] = g[t.topic || "Общее"] || []).push(t), g), {})).map(([topic, ts]) => `
+              <div class="nq-ctopic"><div class="nq-ctopic-h"><b>${esc(topic)}</b><span class="muted num">${ts.length} ${plural(ts.length, "задача", "задачи", "задач")}</span></div>
+              ${ts.map((t) => `<div class="nq-ctask" data-tid="${esc(t.id)}">
+                <span class="nq-ctask-ic ${t.kind}" title="${esc(KIND_SHORT[t.kind] || t.kind)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${(KIND_INFO[t.kind] || KIND_INFO.output)[2]}</svg></span>
+                <span class="nq-ctask-body"><span class="nq-title">${esc(t.title)}</span>
+                  <span class="nq-sub">${esc(KIND_SHORT[t.kind] || t.kind)} · ${esc((t.question && t.question !== "Что выведет программа?" ? t.question : t.code || "").split("\n")[0].slice(0, 90))}</span></span>
+                <span class="nq-diff ${diffCls(+t.difficulty)}" title="Стартовая сложность ${Number(t.difficulty).toFixed(1).replace(".", ",")}">${diffLabel(+t.difficulty)}</span>
+                ${ro ? "" : `<span class="nq-ctask-act"><button class="btn btn-ghost btn-sm" type="button" data-edit="${esc(t.id)}">Изменить</button>
+                  <button class="btn btn-ghost btn-sm" type="button" data-del="${esc(t.id)}" aria-label="Удалить ${esc(t.title)}">Удалить</button></span>`}
+              </div><div data-editor="${esc(t.id)}" hidden></div>`).join("")}</div>`).join("")
               : emptyBlock("В курсе пока нет задач", ro ? "" : "Добавьте задачи вручную или создайте курс из силлабуса")}
           </div>
         </div>
         <aside class="nq-stack">
           ${ro ? `<div class="card"><div class="card-h">Встроенный курс</div><p class="muted" style="line-height:1.5">${esc(c.description)}</p>
             <p class="nq-sub" style="margin-top:10px">Задачи встроенного курса заданы в коде (catalog.py) и здесь не редактируются.</p></div>`
-          : `<div class="card"><div class="card-h">Публикация</div>
+          : `${readiness(c)}<div class="card"><div class="card-h">Публикация</div>
             <label class="row" style="gap:10px;cursor:pointer"><span class="switch"><input type="checkbox" id="c-pub"${c.status === "published" ? " checked" : ""}${c.tasks.length ? "" : " disabled"}><span class="track"></span><span class="thumb"></span></span>
               <span>${c.status === "published" ? "Студенты видят курс" : "Черновик, студенты не видят"}</span></label>
             ${c.tasks.length ? "" : '<div class="nq-sub" style="margin-top:8px">Опубликовать можно, когда есть хотя бы одна задача</div>'}
@@ -1269,102 +1306,161 @@
       };
     };
 
+    const topics = [...new Set([...c.tasks.map((t) => t.topic).filter(Boolean), ...(c.topics || [])])];
     const openEditor = (host, task) => {
-      host.innerHTML = taskForm(task);
-      wireTaskForm(host, task, async (data) => {
+      host.hidden = false;
+      host.innerHTML = taskForm(task, topics);
+      wireTaskForm(host, task, async (data, more) => {
         if (task) await api(`/api/admin/courses/${enc(cid)}/tasks/${enc(task.id)}`, { method: "PUT", data });
         else await api(`/api/admin/courses/${enc(cid)}/tasks`, data);
         S.courses = null;
-        reload(task ? "Задача сохранена" : "Задача добавлена");
-      }, () => { host.innerHTML = ""; const row = host.closest("tr"); if (row) row.hidden = true; });
+        reload(task ? "Задача сохранена" : "Задача добавлена", more ? "new" : "");
+      }, () => { host.innerHTML = ""; host.hidden = host.id !== "t-editor-new"; });
+      host.scrollIntoView({ block: "nearest" });
     };
     document.getElementById("t-add").onclick = () => openEditor(document.getElementById("t-editor-new"), null);
-    if (editId === "new" && !c.tasks.length) openEditor(document.getElementById("t-editor-new"), null);
+    if (editId === "new") openEditor(document.getElementById("t-editor-new"), null);
     $view.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => {
-      const row = $view.querySelector(`tr[data-editor="${CSS.escape(b.dataset.edit)}"]`);
-      row.hidden = false;
-      openEditor(row.firstElementChild, c.tasks.find((t) => t.id === b.dataset.edit));
+      openEditor($view.querySelector(`[data-editor="${CSS.escape(b.dataset.edit)}"]`), c.tasks.find((t) => t.id === b.dataset.edit));
     });
     $view.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => {
-      const row = $view.querySelector(`tr[data-editor="${CSS.escape(b.dataset.del)}"]`);
+      const row = $view.querySelector(`[data-editor="${CSS.escape(b.dataset.del)}"]`);
       const t = c.tasks.find((x) => x.id === b.dataset.del);
       row.hidden = false;
-      row.firstElementChild.innerHTML = `<div class="nq-confirm wx-panel" role="group" aria-label="Подтверждение"><p>Удалить задачу «${esc(t.title)}»?${c.tasks.length === 1 ? " Это последняя задача: курс станет черновиком." : ""}</p>
+      row.innerHTML = `<div class="nq-confirm wx-panel" role="group" aria-label="Подтверждение"><p>Удалить задачу «${esc(t.title)}»?${c.tasks.length === 1 ? " Это последняя задача: курс станет черновиком." : ""}</p>
         <div class="row"><button class="btn btn-secondary btn-sm" type="button" data-no>Оставить</button><button class="btn btn-danger btn-sm" type="button" data-yes>Удалить</button></div></div>`;
-      row.querySelector("[data-no]").onclick = () => { row.hidden = true; row.firstElementChild.innerHTML = ""; };
+      row.querySelector("[data-no]").onclick = () => { row.hidden = true; row.innerHTML = ""; };
       row.querySelector("[data-yes]").onclick = async (ev) => {
         ev.target.disabled = true;
         try { await api(`/api/admin/courses/${enc(cid)}/tasks/${enc(t.id)}`, { method: "DELETE" }); S.courses = null; reload("Задача удалена"); }
-        catch (err) { ev.target.disabled = false; row.firstElementChild.insertAdjacentHTML("beforeend", `<div class="toast error" role="alert">${esc(err.message)}</div>`); }
+        catch (err) { ev.target.disabled = false; row.insertAdjacentHTML("beforeend", `<div class="toast error" role="alert">${esc(err.message)}</div>`); }
       };
     });
   }
 
-  function taskForm(t) {
-    t = t || { kind: "choice", title: "", topic: "", question: "", code: "", options: [], answer: "", accept: [], explanation: "", difficulty: 0 };
-    const kindOpt = (v) => `<option value="${v}"${t.kind === v ? " selected" : ""}>${KIND_SHORT[v]}</option>`;
-    return `<form class="nq-form wx-panel" data-task-form style="margin:12px 0" novalidate>
-      <label class="nq-field"><span>Тип задачи</span><select class="select" name="kind">${kindOpt("choice")}${kindOpt("short")}${kindOpt("output")}</select></label>
-      <label class="nq-field"><span>Сложность (Эло)</span><input class="input" name="difficulty" type="number" step="0.1" min="-3" max="3" value="${Number(t.difficulty)}">
-        <span class="hint">−3 очень легко, 0 средне, +3 очень сложно</span></label>
-      <label class="nq-field"><span>Название</span><input class="input" name="title" value="${esc(t.title)}" maxlength="120" required></label>
-      <label class="nq-field"><span>Тема</span><input class="input" name="topic" value="${esc(t.topic || "")}" maxlength="80" placeholder="Например: Сортировки"></label>
-      <label class="nq-field full"><span>Вопрос</span><textarea class="textarea" name="question" rows="2" maxlength="2000">${esc(t.kind === "output" && t.question === "Что выведет программа?" ? "" : t.question || "")}</textarea>
-        <span class="hint" data-for="output">Для «вывода кода» можно оставить пустым: будет «Что выведет программа?»</span></label>
-      <label class="nq-field full" data-only="output short choice"><span>Код (необязательно, для «вывода кода» обязательно)</span>
-        <textarea class="textarea mono" name="code" rows="6" maxlength="4000" spellcheck="false">${esc(t.code || "")}</textarea></label>
-      <div class="nq-actions full" data-only="output"><button class="btn btn-secondary btn-sm" type="button" data-run>Запустить код</button>
-        <span class="nq-sub">Ответ для «вывода кода» берётся из фактического вывода, вписывать не нужно.</span></div>
-      <div class="full" data-only="output" data-run-out></div>
-      <label class="nq-field full" data-only="choice"><span>Варианты, по одному в строке</span>
-        <textarea class="textarea" name="options" rows="4" maxlength="3000">${esc((t.options || []).join("\n"))}</textarea></label>
-      <label class="nq-field" data-only="choice short"><span>Верный ответ</span><input class="input" name="answer" value="${esc(t.kind !== "output" ? t.answer : "")}" maxlength="500">
-        <span class="hint" data-for="choice">Должен совпадать с одним из вариантов</span></label>
-      <label class="nq-field" data-only="short"><span>Другие верные ответы, по одному в строке</span>
-        <textarea class="textarea" name="accept" rows="2" maxlength="2000">${esc((t.accept || []).join("\n"))}</textarea></label>
-      <label class="nq-field full"><span>Объяснение (видно после ответа)</span><textarea class="textarea" name="explanation" rows="2" maxlength="2000">${esc(t.explanation || "")}</textarea></label>
-      <div class="nq-actions full"><button class="btn btn-primary btn-sm" type="submit">${t.id ? "Сохранить задачу" : "Добавить задачу"}</button>
-        <button class="btn btn-ghost btn-sm" type="button" data-cancel>Отмена</button></div>
-      <div class="full" data-msg></div>
+  // ---------- конструктор задачи ----------
+  const KIND_INFO = {
+    choice: ["Выбор варианта", "Студент выбирает один верный вариант из 2–6", '<circle cx="7" cy="7" r="3"/><path d="M13 7h8"/><circle cx="7" cy="17" r="3"/><path d="M13 17h8"/>'],
+    short: ["Короткий ответ", "Студент вводит слово или число, можно задать несколько верных", '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h6"/>'],
+    output: ["Что выведет код", "Студент пишет вывод программы, ответ сервер берёт из запуска", '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>'],
+  };
+  const diffLabel = (d) => (d <= -1.5 ? "очень легко" : d <= -0.5 ? "легко" : d < 0.5 ? "средне" : d < 1.5 ? "сложно" : "очень сложно");
+  const diffCls = (d) => (d <= -0.5 ? "easy" : d < 0.5 ? "mid" : "hard");
+
+  function taskForm(t, topics) {
+    t = t || { kind: "choice", title: "", topic: "", question: "", code: "", options: ["", ""], answer: "", accept: [], explanation: "", difficulty: 0 };
+    const opts = t.kind === "choice" && t.options && t.options.length ? t.options : ["", ""];
+    const q = t.kind === "output" && t.question === "Что выведет программа?" ? "" : t.question || "";
+    return `<form class="nq-tf wx-panel" data-task-form novalidate>
+      <div class="nq-tf-main">
+        <fieldset class="nq-kinds"><legend class="nq-tf-label">Тип задачи</legend>
+          ${Object.entries(KIND_INFO).map(([k, [name, hint, ic]]) => `<label class="nq-kind"><input type="radio" name="kind" value="${k}"${t.kind === k ? " checked" : ""}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${ic}</svg>
+            <b>${name}</b><span>${hint}</span></label>`).join("")}</fieldset>
+        <div class="nq-tf-row">
+          <label class="nq-field"><span>Название</span><input class="input" name="title" value="${esc(t.title)}" maxlength="120" placeholder="Коротко, о чём задача"></label>
+          <label class="nq-field"><span>Тема</span><input class="input" name="topic" value="${esc(t.topic || "")}" maxlength="80" list="tf-topics" placeholder="Выберите или впишите новую">
+            <datalist id="tf-topics">${topics.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></label>
+        </div>
+        <label class="nq-field"><span>Вопрос</span><textarea class="textarea" name="question" rows="2" maxlength="2000" placeholder="Что должен ответить студент?">${esc(q)}</textarea>
+          <span class="hint" data-for="output">Можно оставить пустым: студент увидит «Что выведет программа?»</span></label>
+        <label class="nq-field"><span><span data-for="output">Код программы</span><span data-for="choice short">Код к вопросу (необязательно)</span></span>
+          <textarea class="textarea mono" name="code" rows="5" maxlength="4000" spellcheck="false" placeholder="print(2 + 3 * 4)">${esc(t.code || "")}</textarea></label>
+        <div data-only="output" class="nq-tf-run"><button class="btn btn-secondary btn-sm" type="button" data-run>${ICON.next} Запустить и взять ответ</button>
+          <span class="nq-sub">Верный ответ — фактический вывод, вписывать не нужно.</span><div data-run-out></div></div>
+        <div data-only="choice" class="nq-field"><span>Варианты ответа <span class="muted2">· отметьте верный</span></span>
+          <div class="nq-optlist" data-opts>${opts.map((o) => optRow(o, o && o === t.answer)).join("")}</div>
+          <button class="btn btn-ghost btn-sm" type="button" data-add-opt style="align-self:flex-start">+ Вариант</button></div>
+        <div data-only="short" class="nq-tf-row">
+          <label class="nq-field"><span>Верный ответ</span><input class="input" name="answer" value="${esc(t.kind === "short" ? t.answer : "")}" maxlength="500"></label>
+          <label class="nq-field"><span>Тоже засчитывать <span class="muted2">· через запятую</span></span><input class="input" name="accept" value="${esc((t.accept || []).join(", "))}" maxlength="2000" placeholder="PK, первичный ключ"></label>
+        </div>
+        <label class="nq-field"><span>Сложность: <b data-diff-label>${diffLabel(+t.difficulty)}</b></span>
+          <input class="nq-range" type="range" name="difficulty" min="-3" max="3" step="0.5" value="${Number(t.difficulty)}">
+          <span class="nq-range-scale" aria-hidden="true"><span>очень легко</span><span>средне</span><span>очень сложно</span></span>
+          <span class="hint">Это стартовая оценка: дальше платформа уточняет сложность по ответам студентов (Эло).</span></label>
+        <label class="nq-field"><span>Пояснение после ответа <span class="muted2">· необязательно</span></span><textarea class="textarea" name="explanation" rows="2" maxlength="2000" placeholder="Почему верный ответ именно такой">${esc(t.explanation || "")}</textarea></label>
+        <div data-msg></div>
+        <div class="nq-actions"><button class="btn btn-primary btn-sm" type="submit">${t.id ? "Сохранить задачу" : "Добавить задачу"}</button>
+          ${t.id ? "" : '<button class="btn btn-secondary btn-sm" type="button" data-save-more>Добавить и создать ещё</button>'}
+          <button class="btn btn-ghost btn-sm" type="button" data-cancel>Отмена</button></div>
+      </div>
+      <aside class="nq-tf-preview" aria-label="Как увидит студент"><div class="nq-tf-label">Так увидит студент</div><div class="card" data-preview></div></aside>
     </form>`;
   }
+  const optRow = (v, on) => `<div class="nq-optrow"><input type="radio" name="correct" aria-label="Верный вариант"${on ? " checked" : ""}>
+    <input class="input" data-opt value="${esc(v)}" maxlength="500" placeholder="Вариант ответа"><button class="btn btn-ghost btn-sm" type="button" data-rm-opt aria-label="Убрать вариант">✕</button></div>`;
 
   function wireTaskForm(host, task, save, cancel) {
     const f = host.querySelector("[data-task-form]");
+    const kind = () => f.querySelector("input[name=kind]:checked").value;
+    const optInputs = () => [...f.querySelectorAll("[data-opt]")];
+    const preview = () => {
+      const k = kind(), d = +f.difficulty.value;
+      f.querySelector("[data-diff-label]").textContent = diffLabel(d);
+      const q = f.question.value.trim() || (k === "output" ? "Что выведет программа?" : "Текст вопроса");
+      const opts = optInputs().map((x) => x.value.trim()).filter(Boolean);
+      f.querySelector("[data-preview]").innerHTML = `<div class="nq-sub">${esc(f.topic.value.trim() || "Общее")} · <span class="nq-diff ${diffCls(d)}">${diffLabel(d)}</span></div>
+        <div class="nq-title" style="margin:6px 0">${esc(f.title.value.trim() || "Название задачи")}</div><p style="margin:0 0 8px">${esc(q)}</p>
+        ${f.code.value.trim() ? `<pre class="nq-code"><code>${highlight(f.code.value)}</code></pre>` : ""}
+        ${k === "choice" ? `<div class="nq-options">${(opts.length ? opts : ["Вариант 1", "Вариант 2"]).map((o) => `<label class="nq-option"><input type="radio" disabled><span>${esc(o)}</span></label>`).join("")}</div>`
+          : '<input class="input" disabled placeholder="Ответ студента" style="width:100%">'}`;
+    };
     const sync = () => {
-      const k = f.kind.value;
+      const k = kind();
       f.querySelectorAll("[data-only]").forEach((el) => { el.hidden = !el.dataset.only.split(" ").includes(k); });
-      f.querySelectorAll("[data-for]").forEach((el) => { el.hidden = el.dataset.for !== k; });
+      f.querySelectorAll("[data-for]").forEach((el) => { el.hidden = !el.dataset.for.split(" ").includes(k); });
+      preview();
     };
     sync();
-    f.kind.onchange = sync;
+    f.addEventListener("change", sync);
+    f.addEventListener("input", preview);
     f.title.focus();
     f.querySelector("[data-cancel]").onclick = cancel;
-    const lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
+    const list = f.querySelector("[data-opts]");
+    f.querySelector("[data-add-opt]").onclick = () => {
+      if (optInputs().length >= 6) return;
+      list.insertAdjacentHTML("beforeend", optRow("", false)); list.lastElementChild.querySelector("[data-opt]").focus(); preview();
+    };
+    list.onclick = (e) => {
+      const b = e.target.closest("[data-rm-opt]");
+      if (b && optInputs().length > 2) { b.parentElement.remove(); preview(); }
+    };
     f.querySelector("[data-run]").onclick = async (e) => {
       const out = f.querySelector("[data-run-out]");
-      e.target.disabled = true;
+      e.currentTarget.disabled = true;
       try {
         const r = await api("/api/admin/run", { code: f.code.value });
-        out.innerHTML = `<div class="nq-sub" style="margin-bottom:6px">Вывод (это и будет верный ответ):</div><div class="nq-reveal">${esc(r.output)}</div>`;
+        out.innerHTML = `<div class="nq-sub" style="margin:8px 0 4px">Вывод программы, он и будет верным ответом:</div><div class="nq-reveal">${esc(r.output)}</div>`;
       } catch (err) { out.innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
-      finally { e.target.disabled = false; }
+      finally { f.querySelector("[data-run]").disabled = false; }
     };
-    f.onsubmit = async (e) => {
-      e.preventDefault();
-      const k = f.kind.value;
+    const submit = async (more) => {
+      const k = kind(), m = f.querySelector("[data-msg]");
+      const rows = [...f.querySelectorAll(".nq-optrow")].map((r) => ({ v: r.querySelector("[data-opt]").value.trim(), on: r.querySelector("input[type=radio]").checked }));
+      const opts = rows.map((r) => r.v).filter(Boolean);
+      const right = (rows.find((r) => r.on) || {}).v || "";
       const data = { kind: k, title: f.title.value.trim(), topic: f.topic.value.trim(), question: f.question.value.trim(),
-        code: f.code.value.replace(/\s+$/, ""), options: k === "choice" ? lines(f.options.value) : [],
-        answer: k === "output" ? "" : f.answer.value.trim(), accept: k === "short" ? lines(f.accept.value) : [],
+        code: f.code.value.replace(/\s+$/, ""), options: k === "choice" ? opts : [],
+        answer: k === "choice" ? right : k === "short" ? f.answer.value.trim() : "",
+        accept: k === "short" ? f.accept.value.split(/[,\n]/).map((x) => x.trim()).filter(Boolean) : [],
         explanation: f.explanation.value.trim(), difficulty: Math.max(-3, Math.min(3, +f.difficulty.value || 0)) };
-      const m = f.querySelector("[data-msg]");
-      if (!data.title) { m.innerHTML = '<div class="toast error" role="alert">Укажите название</div>'; f.title.focus(); return; }
-      const b = f.querySelector("button[type=submit]"); b.disabled = true;
-      try { await save(data); } catch (err) {
-        b.disabled = false;
-        m.innerHTML = `<div class="toast error" role="alert">Не удалось сохранить: ${esc(err.message)}</div>`;
+      const err = !data.title ? "Укажите название"
+        : k === "choice" && opts.length < 2 ? "Нужно минимум два варианта"
+        : k === "choice" && !right ? "Отметьте верный вариант кружком слева"
+        : k === "short" && !data.answer ? "Укажите верный ответ"
+        : k !== "output" && !data.question ? "Напишите вопрос"
+        : k === "output" && !data.code.trim() ? "Для «что выведет код» нужна программа" : "";
+      if (err) { m.innerHTML = `<div class="toast error" role="alert">${err}</div>`; return; }
+      f.querySelectorAll("button[type=submit],[data-save-more]").forEach((b) => b.disabled = true);
+      try { await save(data, more); } catch (er) {
+        f.querySelectorAll("button[type=submit],[data-save-more]").forEach((b) => b.disabled = false);
+        m.innerHTML = `<div class="toast error" role="alert">Не удалось сохранить: ${esc(er.message)}</div>`;
       }
     };
+    f.onsubmit = (e) => { e.preventDefault(); submit(false); };
+    const more = f.querySelector("[data-save-more]");
+    if (more) more.onclick = () => submit(true);
   }
 
   function viewImport(params, rid) {
@@ -2116,14 +2212,14 @@
         <div><b>Исследование</b> <span class="muted">· согласились ${d.consented} из ${d.invited}${d.declined ? `, отказались ${d.declined}` : ""}</span></div>
         <div class="row" style="gap:10px"><label class="nq-switch"><input type="checkbox" id="st-phase"${d.post_open ? " checked" : ""}><span></span><b>Итоговый этап ${d.post_open ? "открыт" : "закрыт"}</b></label>
           <button class="btn btn-secondary btn-sm" type="button" data-csvpath="/api/teacher/experiment/export.csv" data-name="experiment">Тесты и анкеты CSV</button></div></div>
-      <div class="nq-scroll"><table class="tbl"><thead><tr><th>Условие</th><th class="right">Участников</th><th class="right nq-hide-sm">Страты н/с/в</th>
+      <div class="nq-scroll"><table class="tbl"><thead><tr><th>Группа</th><th class="right">Участников</th><th class="right nq-hide-sm">Страты н/с/в</th>
         <th class="right">Входной</th><th class="right">Итоговый</th><th class="right">Прирост</th><th class="right nq-hide-sm">IMI интерес</th><th class="right nq-hide-sm">SUS</th></tr></thead>
-      <tbody>${Object.entries(d.by_condition).map(([k, c]) => `<tr><td>${COND[k]} <span class="nq-sub">${esc(COND_NAME[k])}</span></td>
+      <tbody>${Object.entries(d.by_condition).map(([k, c]) => `<tr><td>${condChip(k)}</td>
         <td class="right num">${c.n}</td><td class="right num nq-hide-sm">${c.strata.join(" / ")}</td>
         <td class="right num">${pc(c.pre_mean)}</td><td class="right num">${pc(c.post_mean)} <span class="nq-sub">${c.post_done}/${c.n}</span></td>
         <td class="right num">${c.gain_mean == null ? "—" : (c.gain_mean > 0 ? "+" : "") + Math.round(c.gain_mean * 100) + " п.п."}</td>
         <td class="right num nq-hide-sm">${f(c.imi_interest)}</td><td class="right num nq-hide-sm">${f(c.sus, 1)}</td></tr>`).join("")}</tbody></table></div>
-      <div class="nq-sub" style="padding:10px 18px">Условие назначается после входного теста методом минимизации внутри страты (нижняя, средняя, верхняя треть по тесту). Итоговый этап открывает итоговый тест и анкеты IMI и SUS.</div></div>`;
+      <div class="nq-sub" style="padding:10px 18px">Группа назначается после входного теста методом минимизации внутри страты (нижняя, средняя, верхняя треть по тесту). Итоговый этап открывает итоговый тест и анкеты IMI и SUS.</div></div>`;
     const ph = document.getElementById("st-phase");
     ph.onchange = async () => {
       ph.disabled = true;

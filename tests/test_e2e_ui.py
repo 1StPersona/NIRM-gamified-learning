@@ -81,7 +81,7 @@ def test_student_solves_task_and_sees_progress(browser, base_url):
 
     # рейтинг: строка текущего пользователя выделена
     page.get_by_role("link", name="Рейтинг").click()
-    expect(page.locator("tr.nq-me")).to_contain_text("e2e")
+    expect(page.locator("li.nq-me")).to_contain_text("e2e")
 
     # личный кабинет: значок получен, задача в истории
     page.get_by_role("link", name="Личный кабинет").click()
@@ -153,8 +153,8 @@ def test_teacher_sees_group_and_changes_condition(browser, base_url):
     row = page.locator("tr", has=page.locator('select[data-u="e2e"]'))
     pw.expect(row).to_be_visible()
     row.locator("select").select_option("static")
-    pw.expect(page.locator("#g-msg")).to_contain_text("условие СГ")
-    page.get_by_role("button", name="СГ", exact=True).click()
+    pw.expect(page.locator("#g-msg")).to_contain_text("«Статическая»")
+    page.get_by_role("button", name="Статическая", exact=True).click()
     pw.expect(page.locator('select[data-u="e2e"]')).to_have_value("static")
     # студент без роли преподавателя раздела не видит
     p2, _ = open_page(browser, f"{base_url}/app/?user=e2e#/group")
@@ -180,25 +180,29 @@ def test_teacher_builds_course_and_student_solves_it(browser, base_url):
     page.get_by_role("button", name="Создать черновик").click()
     form = page.locator("[data-task-form]")
     expect(form).to_be_visible()                                         # редактор первой задачи открыт сразу
-    form.locator("select[name=kind]").select_option("choice")
+    form.locator("label.nq-kind", has_text="Выбор варианта").click()
     form.locator("input[name=title]").fill("Стек")
     form.locator("input[name=topic]").fill("Линейные структуры")
     form.locator("textarea[name=question]").fill("Какая структура работает по принципу LIFO?")
-    form.locator("textarea[name=options]").fill("Очередь\nСтек\nДек")
-    form.locator("input[name=answer]").fill("Стек")
+    form.get_by_role("button", name="+ Вариант").click()
+    opts = form.locator("[data-opt]")
+    expect(opts).to_have_count(3)
+    for i, v in enumerate(["Очередь", "Стек", "Дек"]):
+        opts.nth(i).fill(v)
+    form.locator(".nq-optrow").nth(1).locator("input[name=correct]").check()
+    expect(form.locator("[data-preview]")).to_contain_text("Дек")       # предпросмотр живой
     form.locator("textarea[name=explanation]").fill("Last in, first out")
-    form.get_by_role("button", name="Добавить задачу").click()
+    form.get_by_role("button", name="Добавить и создать ещё").click()
     expect(page.locator(".toast.success")).to_contain_text("Задача добавлена")
-
-    page.get_by_role("button", name="Добавить задачу").click()           # вторая: вывод кода с запуском
-    form = page.locator("[data-task-form]")
-    form.locator("select[name=kind]").select_option("output")
+    form = page.locator("[data-task-form]")                              # вторая: вывод кода с запуском
+    expect(form.locator("input[name=title]")).to_have_value("")
+    form.locator("label.nq-kind", has_text="Что выведет код").click()
     form.locator("input[name=title]").fill("Срез")
     form.locator("textarea[name=code]").fill("print([1, 2, 3][::-1])")
-    form.get_by_role("button", name="Запустить код").click()
+    form.get_by_role("button", name="Запустить и взять ответ").click()
     expect(form.locator(".nq-reveal")).to_have_text("[3, 2, 1]")
     form.get_by_role("button", name="Добавить задачу").click()
-    expect(page.locator("tr[data-tid]")).to_have_count(2)
+    expect(page.locator(".nq-ctask[data-tid]")).to_have_count(2)
 
     page.locator("label", has=page.locator("#c-pub")).click()
     expect(page.locator(".toast.success")).to_contain_text("Курс опубликован")
