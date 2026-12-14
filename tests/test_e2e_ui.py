@@ -410,3 +410,9 @@ def test_student_reads_theory_then_goes_to_topic_tasks(browser, base_url):
     page.get_by_role("link", name="Решать задачи темы · 7").click()
     pw.expect(page.locator("#f-topic")).to_have_value("Строки")
     assert not errors
+
+
+def test_empty_route_opens_home_not_tasks(browser, base_url):
+    page, errors = open_page(browser, f"{base_url}/app/?user=homer2#/")
+    pw.expect(page.locator(".nq-nav.active")).to_have_text("Главная")
+    assert not errors

@@ -159,7 +159,9 @@
     if (!code && !err) return;
     const saved = JSON.parse(sessionStorage.getItem("nq.pkce") || "null");
     sessionStorage.removeItem("nq.pkce");
-    history.replaceState(null, "", location.pathname + ((saved && saved.hash) || "#/tasks"));
+    // после входа — главная; ссылка на конкретную задачу, главу или карточку сохраняется
+    const back = saved && saved.hash && /^#\/(task|learn|admin|groups|semesters)\//.test(saved.hash) ? saved.hash : "#/home";
+    history.replaceState(null, "", location.pathname + back);
     if (err) { AUTH.error = qs.get("error_description") || "вход отменён"; return; }
     if (!saved || saved.state !== qs.get("state")) { AUTH.error = "ответ Keycloak не совпал с запросом, войдите ещё раз"; return; }
     try {
@@ -217,7 +219,7 @@
     const h = location.hash.replace(/^#/, "") || "/home";
     const [path, query] = h.split("?");
     const parts = path.split("/").filter(Boolean);
-    return { view: parts[0] || "tasks", id: parts[1], params: new URLSearchParams(query || "") };
+    return { view: parts[0] || "home", id: parts[1], params: new URLSearchParams(query || "") };
   }
   function go(hash, replace) {
     if (replace) history.replaceState(null, "", hash); else location.hash = hash;
