@@ -1976,7 +1976,7 @@
         <b>${t}</b><span class="nq-tl-date num">${d}</span><span class="nq-sub">${h}</span></li>`).join("")}</ol>`;
   }
   async function viewEnroll(params, rid) {
-    const filter = ["mine", "open"].includes(params.get("f")) ? params.get("f") : "all";
+    let filter = ["mine", "open", "all", "term"].includes(params.get("f")) ? params.get("f") : "";
     const F = { q: params.get("q") || "", k: params.get("k") || "", cat: params.get("cat") || "", lvl: params.get("lvl") || "", sort: params.get("sort") || "plan" };
     $view.innerHTML = loading("семестр");
     let e, sm;
@@ -2009,7 +2009,10 @@
       const past = sel && sm.items.find((x) => x.id === sel && !x.current);
       if (past) return paintPast(past);
       const sem = e.semester, ph = sem.phase;
-      const base = e.courses.filter((c) => filter === "mine" ? c.is_enrolled : filter === "open" ? !c.is_enrolled && !c.past_term && c.open : true);
+      if (!filter || (filter === "term" && !e.program)) filter = e.program ? "term" : "all";
+      const base = e.courses.filter((c) => filter === "mine" ? c.is_enrolled : filter === "open" ? !c.is_enrolled && !c.past_term && c.open
+        : filter === "term" ? c.this_term || c.is_enrolled : true);
+      const reserved = e.budget ? e.budget.reserved : 0;
       const lockedNote = ph.code === "soon" ? "Регистрация ещё не открыта" : ph.code === "locked" || ph.code === "finished" ? "Набор зафиксирован" : "";
       $view.innerHTML = `${switcher(sm.current)}
         <section class="card nq-sem-card ${ph.code}"><div class="nq-sem-top"><div><div class="nq-eyebrow">${e.group ? `Группа ${esc(e.group.name)}` : "Без группы"}</div>
@@ -2025,17 +2028,19 @@
         </div>
         <div class="list-filters" style="padding:0;margin:4px 0 14px;border:0;background:none">
           <div class="filter-pills" role="group" aria-label="Какие курсы показать">
-            ${[["all", "Все курсы"], ["open", "Можно записаться"], ["mine", "Мои"]].map(([k, t]) => `<a class="filter-pill${k === filter ? " active" : ""}" href="#/enroll${k === "all" ? "" : "?f=" + k}" style="text-decoration:none">${t}</a>`).join("")}</div>
+            ${[...(e.program ? [["term", `Мой ${e.term_no || ""}-й семестр`]] : []), ["all", e.program ? "Весь каталог" : "Все курсы"], ["open", "Можно записаться"], ["mine", "Мои"]].map(([k, t]) =>
+              `<a class="filter-pill${k === filter ? " active" : ""}" href="#/enroll?f=${k}" style="text-decoration:none">${t}</a>`).join("")}</div>
         </div>
-        ${catalogFilters(F, e.courses)}
+        ${catalogFilters(F, base)}
         <div id="en-msg">${msg || ""}</div>
         <div id="en-grid"></div>`;
       const paintGrid = () => {
         const rows = applyFilters(F, base);
         const any = F.q || F.k || F.cat || F.lvl;
         document.getElementById("en-grid").innerHTML = rows.length ? `<div class="nq-course-grid wide">${rows.map((c, i) => {
-          const can = ph.can_add && c.open && c.credits <= e.left && !(c.blocked_by || []).length;
           const reqLock = c.kind === "required" && c.this_term;
+          const room = reqLock ? e.left : e.left - reserved;
+          const can = ph.can_add && c.open && c.credits <= room && !(c.blocked_by || []).length;
           return `<article class="card nq-course${c.is_enrolled ? " current" : ""}${c.kind === "required" && c.this_term ? " req" : ""}">
             <div class="nq-course-cover ${catCover(c, i)}"><div class="nq-course-ic" aria-hidden="true">${catIcon(c)}</div>
               <span class="chip">${c.credits} ${plural(c.credits, "кредит", "кредита", "кредитов")}</span>
@@ -2052,10 +2057,10 @@
                 : c.past_term ? `<a class="btn btn-secondary btn-sm nq-foot-end" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Задания</a>`
                 : !c.open ? '<span class="chip chip-gray">Запись на курс закрыта</span>'
                 : !ph.can_add ? `<span class="chip chip-gray">${lockedNote}</span>`
-                : `${(c.blocked_by || []).length ? `<span class="nq-sub nq-foot-start">🔒 Сначала пререквизит</span>` : can ? "" : `<span class="nq-sub nq-foot-start">Не хватает ${c.credits - e.left} ${plural(c.credits - e.left, "кредита", "кредитов", "кредитов")}</span>`}
+                : `${(c.blocked_by || []).length ? `<span class="nq-sub nq-foot-start">🔒 Сначала пререквизит</span>` : can ? "" : c.credits <= e.left ? `<span class="nq-sub nq-foot-start" title="Сначала обязательные предметы семестра">Место занято обязательными</span>` : `<span class="nq-sub nq-foot-start">Не хватает ${c.credits - e.left} ${plural(c.credits - e.left, "кредита", "кредитов", "кредитов")}</span>`}
                   <button class="btn btn-primary btn-sm nq-foot-end" type="button" data-enroll="${esc(c.id)}"${can ? "" : " disabled"}>${ICON.plus} Записаться</button>`}
               </div></div></article>`;
-        }).join("")}</div>` : emptyArt(any ? "Ничего не нашлось" : "Здесь пусто", any ? "Попробуйте убрать часть фильтров" : filter === "mine" ? "Вы ещё не записались ни на один курс" : "Все доступные курсы уже выбраны",
+        }).join("")}</div>` : emptyArt(any ? "Ничего не нашлось" : "Здесь пусто", any ? "Попробуйте убрать часть фильтров" : filter === "mine" ? "Вы ещё не записались ни на один курс" : filter === "term" ? "В плане этого семестра нет предметов. Посмотрите весь каталог" : "Все доступные курсы уже выбраны",
           any ? '<button class="btn btn-secondary btn-sm" type="button" id="f-reset">Сбросить фильтры</button>' : "");
         const rs = document.getElementById("f-reset");
         if (rs) rs.onclick = () => { Object.assign(F, { q: "", k: "", cat: "", lvl: "" }); paint(); };
@@ -2567,13 +2572,23 @@
   const CYC = { ood: "ООД", bd: "БД", pd: "ПД" };
   const CYC_T = { ood: "Общеобразовательные", bd: "Базовые", pd: "Профилирующие" };
   const DEG_T = { bachelor: "Бакалавриат", master: "Магистратура", doctor: "Докторантура" };
-  const PKIND = { required: ["Обязательный", "k-req"], elective: ["По выбору", "k-el"], outside: ["Свободный выбор", "k-out"] };
+  const PKIND = { required: ["Обязательный", "k-req"], elective: ["По выбору", "k-el"], outside: ["Свободный выбор", "k-out"], plan: ["План", "k-plan"] };
   const STATE_CHIP = { proposed: ["На согласовании", "chip-amber"], approved: ["Утверждено", "chip-green"], rejected: ["Отклонено", "chip-red-soft"] };
   const levelChip = (code) => code ? `<span class="nq-level l${LV_N[code]}" title="Уровень: ${LV_T[code]}"><i></i><i></i><i></i>${LV_T[code]}</span>` : "";
   const catChip = (cat) => cat ? `<span class="nq-cat cc-${esc(cat.color || "violet")}"><span aria-hidden="true">${esc(cat.icon || "")}</span>${esc(cat.name)}</span>` : "";
   const catCover = (c, i) => c.category ? "cc-" + c.category.color : coverClass(c, i);
   const catIcon = (c) => c.category && c.category.icon ? `<span class="nq-emoji">${esc(c.category.icon)}</span>` : courseIcon(c);
-  const kindBadge = (c) => PKIND[c.kind] ? `<span class="nq-kind ${PKIND[c.kind][1]}" title="${c.placement ? esc(COMP_T[c.placement.component] + ", " + CYC_T[c.placement.cycle].toLowerCase() + " дисциплины") : "Предмет не входит в вашу программу: можно взять как свободный элективный"}">${PKIND[c.kind][0]}${c.placement ? ` · ${COMP[c.placement.component]} · ${c.placement.term} сем.` : ""}</span>` : "";
+  // «Обязательный» и «По выбору» — только для предметов текущего семестра студента; остальные предметы программы
+  // помечаются нейтрально «План · N сем.», чтобы каталог не выглядел сплошь обязательным
+  const kindBadge = (c) => {
+    const pl = c.placement;
+    const k = pl && !c.this_term ? "plan" : c.kind;
+    if (!PKIND[k]) return "";
+    const tip = pl ? COMP_T[pl.component] + ", " + CYC_T[pl.cycle].toLowerCase() + " дисциплины, " + pl.term + "-й семестр плана"
+      : "Предмет не входит в вашу программу: можно взять как свободный выбор";
+    const txt = !pl ? PKIND[k][0] : k === "plan" ? `План · ${pl.term} сем. · ${COMP[pl.component]}` : `${PKIND[k][0]} · ${COMP[pl.component]}`;
+    return `<span class="nq-kind ${PKIND[k][1]}" title="${esc(tip)}">${txt}</span>`;
+  };
   const skillTags = (sk, max) => (sk || []).length ? `<div class="nq-skills">${sk.slice(0, max || 4).map((s) => `<span>${esc(s.name)}</span>`).join("")}${sk.length > (max || 4) ? `<span class="more">+${sk.length - (max || 4)}</span>` : ""}</div>` : "";
   function prereqLine(c) {
     if (!(c.prereqs || []).length) return "";
@@ -2612,9 +2627,14 @@
   function programBanner(e, ph) {
     if (!e.program) return "";
     const miss = e.courses.filter((c) => c.kind === "required" && c.this_term && !c.is_enrolled && !c.past_term);
+    const b = e.budget;
     return `<section class="card nq-prog-banner"><div class="nq-prog-ic" aria-hidden="true">🎓</div>
       <div class="nq-prog-txt"><div class="nq-eyebrow">${esc(DEG_T[e.program.degree] || "Программа")} · ${esc(e.program.code)}</div>
-        <b>${esc(e.program.name)}</b><span class="nq-sub">${e.term_no ? `${e.term_no}-й семестр обучения. ` : ""}Обязательные предметы отмечены, остальные можно выбрать.</span></div>
+        <b>${esc(e.program.name)}</b><span class="nq-sub">${e.term_no ? `${e.term_no}-й семестр обучения. ` : ""}Норма семестра ${b ? b.norm : 30} кредитов: сначала обязательные, остальное выбираете сами.</span>
+        ${b ? `<div class="nq-budget" aria-label="Кредиты семестра">
+          <span class="nq-budget-bar" aria-hidden="true"><i class="req" style="flex:${b.required}"></i><i class="el" style="flex:${Math.min(b.elective_used, b.elective_budget)}"></i><i class="free" style="flex:${b.elective_left}"></i></span>
+          <span class="nq-budget-l"><b class="req">Обязательные ${b.required} кр.</b> · ${b.required_count} ${plural(b.required_count, "предмет", "предмета", "предметов")}</span>
+          <span class="nq-budget-l"><b class="el">По выбору ${b.elective_used} из ${b.elective_budget} кр.</b>${b.elective_left ? ` · осталось выбрать ${b.elective_left}` : " · выбор сделан"}${b.elective_options ? ` · вариантов ${b.elective_options}` : ""}</span></div>` : ""}</div>
       <div class="nq-prog-act">${miss.length && ph.can_add ? `<button class="btn btn-primary btn-sm" type="button" id="en-req">${ICON.plus} Обязательные · ${miss.length}</button>` : ""}
         <a class="btn btn-secondary btn-sm" href="#/plan" style="text-decoration:none">Учебный план</a></div></section>`;
   }
@@ -2624,7 +2644,8 @@
   function planTerms(terms, opts) {
     return `<div class="nq-plan-grid">${terms.map((t) => `<section class="card nq-plan-term${t.current ? " current" : ""}${t.past ? " past" : ""}">
       <div class="nq-plan-th"><b>${t.term ? `${t.term} семестр` : "Без семестра"}</b>${t.current ? '<span class="chip chip-blue">сейчас</span>' : t.past ? '<span class="chip chip-gray">прошёл</span>' : ""}
-        <span class="nq-sub num">${t.credits} кр. обяз.${t.elective_credits ? ` + ${t.elective_credits} по выбору` : ""}</span></div>
+        <span class="nq-sub num">${t.elective_needed != null ? `${t.credits} обяз. + ${opts.student && (t.current || t.past) ? `${t.elective_taken} из ` : ""}${t.elective_needed} по выбору = ${t.norm} кр.`
+          : `${t.credits} кр. обяз.${t.elective_credits ? ` + ${t.elective_credits} по выбору` : ""}`}</span></div>
       <div class="nq-plan-items">${t.items.map((i) => {
         const st = opts.student ? (t.past && i.status === "planned" ? (i.component === "kv" ? ["Не выбран", "todo"] : ["Не взят", "miss"]) : PLAN_ST[i.status]) : null;
         return `<div class="nq-plan-item c-${esc(i.component)}${st ? " s-" + st[1] : ""}">
@@ -2661,7 +2682,8 @@
           ${p.term_no ? `<div class="nq-plan-now"><span class="nq-big num">${p.term_no}</span><span>семестр<br>обучения</span></div>` : ""}
         </div></section>
       ${p.warnings.map((w) => `<div class="toast ${w.code === "debt" ? "error" : "warn"} nq-plan-warn" role="status">${esc(w.text)}
-        ${w.code === "missing_required" && p.semester.phase.can_add ? '<button class="btn btn-primary btn-sm" type="button" id="pl-req">Записаться на обязательные</button>' : ""}</div>`).join("")}
+        ${w.code === "missing_required" && p.semester.phase.can_add ? '<button class="btn btn-primary btn-sm" type="button" id="pl-req">Записаться на обязательные</button>' : ""}
+        ${w.code === "electives" && p.semester.phase.can_add ? '<a class="btn btn-primary btn-sm" href="#/enroll?f=term" style="text-decoration:none">Выбрать предметы</a>' : ""}</div>`).join("")}
       <div id="pl-msg"></div>
       <div class="nq-sec-h"><h2>Предметы по семестрам</h2><a class="btn btn-secondary btn-sm" href="#/enroll" style="text-decoration:none">Выбрать предметы</a></div>
       ${planLegend}

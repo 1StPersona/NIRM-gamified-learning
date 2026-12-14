@@ -796,6 +796,7 @@ body[data-role="admin"] { --q-grad: linear-gradient(135deg, #1e1b4b 0%, #4338ca 
 .nq-kind.k-req { background: var(--q-grad); color: var(--q-on-grad); }
 .nq-kind.k-el { background: var(--green-soft); color: var(--green-text); }
 .nq-kind.k-out { background: var(--s3); color: var(--muted); }
+.nq-kind.k-plan { background: var(--s2); color: var(--muted); border: 1px dashed var(--border-strong, var(--border)); font-weight: 600; }
 .nq-skills { display: flex; flex-wrap: wrap; gap: 5px; }
 .nq-skills > span { font-size: var(--fs-1); padding: 2px 8px; border-radius: 6px; background: var(--s2); border: 1px solid var(--border); color: var(--muted); }
 .nq-skills > span::before { content: "#"; opacity: 0.5; margin-right: 1px; }
@@ -834,6 +835,15 @@ body[data-role="admin"] { --q-grad: linear-gradient(135deg, #1e1b4b 0%, #4338ca 
 .nq-prog-txt { flex: 1 1 280px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .nq-prog-txt b { font-family: var(--font-display); font-size: var(--fs-4); }
 .nq-prog-act { display: flex; gap: 8px; flex-wrap: wrap; }
+.nq-budget { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: var(--fs-2); }
+.nq-budget-bar { display: flex; gap: 3px; height: 10px; max-width: 420px; }
+.nq-budget-bar i { border-radius: 5px; min-width: 0; }
+.nq-budget-bar i.req { background: var(--q-grad); }
+.nq-budget-bar i.el { background: var(--q-green); }
+.nq-budget-bar i.free { background: repeating-linear-gradient(135deg, var(--s3) 0 6px, var(--s2) 6px 12px); }
+.nq-budget-l { color: var(--muted); }
+.nq-budget-l b.req { color: var(--q-violet); }
+.nq-budget-l b.el { color: var(--green-text); }
 
 /* учебный план */
 .nq-plan-hero .nq-plan-stats { display: flex; align-items: center; gap: 26px; margin-top: 18px; flex-wrap: wrap; }

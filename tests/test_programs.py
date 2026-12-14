@@ -52,11 +52,14 @@ def test_classifier_and_catalog_decoration(c):
 
 def test_student_sees_kind_by_own_program(c):
     e = c.get("/api/enrollment?user=student").json()
-    assert e["program"]["code"] == "6B06102" and e["term_no"] == 2
+    assert e["program"]["code"] == "6B06102" and e["term_no"] == 1
     rows = {r["id"]: r for r in e["courses"]}
-    assert rows["cdemo1"]["kind"] == "required" and rows["cdemo1"]["this_term"]
-    assert rows["cdemo3"]["kind"] == "elective"
+    assert rows["cdemo7"]["kind"] == "required" and rows["cdemo7"]["this_term"]
+    assert rows["arena"]["kind"] == "elective" and rows["arena"]["this_term"]
+    assert rows["cdemo1"]["kind"] == "required" and not rows["cdemo1"]["this_term"]   # обязателен, но во 2-м семестре
     assert rows["cdemo5"]["blocked_by"] == ["Python: что выведет программа"]
+    b = e["budget"]
+    assert (b["norm"], b["required"], b["elective_budget"], b["reserved"]) == (30, 21, 9, 21)
 
 
 def test_strict_prereq_blocks_until_passed(c):
@@ -69,23 +72,59 @@ def test_strict_prereq_blocks_until_passed(c):
 
 
 def test_required_course_of_this_term_cannot_be_dropped(c):
-    assert c.post("/api/enrollment", json={"user_id": "student", "course": "cdemo1"}).status_code == 200
-    r = c.delete("/api/enrollment/cdemo1?user=student")
+    assert c.post("/api/enrollment", json={"user_id": "student", "course": "cdemo7"}).status_code == 200
+    r = c.delete("/api/enrollment/cdemo7?user=student")
     assert r.status_code == 409 and "обязательный" in r.json()["detail"]
-    assert c.post("/api/enrollment", json={"user_id": "student", "course": "cdemo3"}).status_code == 200
-    assert c.delete("/api/enrollment/cdemo3?user=student").status_code == 200   # по выбору — можно
+    assert c.post("/api/enrollment", json={"user_id": "student", "course": "arena"}).status_code == 200
+    assert c.delete("/api/enrollment/arena?user=student").status_code == 200   # по выбору — можно
+
+
+def test_required_credits_are_reserved(c):
+    # 21 кр. обязательных ещё не взяты: на остальное можно потратить только 9
+    assert c.post("/api/enrollment", json={"user_id": "student", "course": "cdemo2"}).status_code == 200
+    r = c.post("/api/enrollment", json={"user_id": "student", "course": "cdemo12"})
+    assert r.status_code == 409 and "Оставьте место" in r.json()["detail"]
+    # обязательные семестра место не теряют
+    assert c.post("/api/enrollment/required?user=student").json()["skipped"] == []
 
 
 def test_enroll_all_required_and_plan(c):
     r = c.post("/api/enrollment/required?user=student").json()
-    assert sorted(r["added"]) == ["Базы данных и SQL", "ООП на Python"]
+    assert sorted(r["added"]) == sorted(["Информационно-коммуникационные технологии", "Python: что выведет программа",
+                                         "Иностранный язык (английский для IT)", "Современная история Казахстана"])
+    assert r["enrollment"]["used"] == 21 and r["enrollment"]["budget"]["reserved"] == 0
+    assert c.post("/api/enrollment", json={"user_id": "student", "course": "arena"}).status_code == 200
     plan = c.get("/api/study-plan?user=student").json()
     assert plan["program"]["code"] == "6B06102" and [t["term"] for t in plan["terms"]] == [1, 2, 3]
-    t2 = next(t for t in plan["terms"] if t["term"] == 2)
-    assert t2["current"] and {i["id"]: i["status"] for i in t2["items"]}["cdemo1"] == "enrolled"
-    # обязательный Python 1-го семестра не взят: академическая разница
-    assert any(w["code"] == "debt" for w in plan["warnings"])
-    assert not any(w["code"] == "missing_required" for w in plan["warnings"])
+    t1 = plan["terms"][0]
+    assert t1["current"] and (t1["norm"], t1["credits"], t1["elective_needed"], t1["elective_taken"]) == (30, 21, 9, 4)
+    assert all(t["credits"] + t["elective_needed"] == 30 for t in plan["terms"])
+    w = {x["code"]: x for x in plan["warnings"]}
+    assert w["electives"]["credits"] == 5 and "missing_required" not in w and "debt" not in w
+    assert c.post("/api/enrollment", json={"user_id": "student", "course": "cdemo10"}).status_code == 200
+    r = c.post("/api/enrollment", json={"user_id": "student", "course": "cdemo4"})
+    assert r.status_code == 409 and "кредитов" in r.json()["detail"]   # 30 из 30
+    assert not c.get("/api/study-plan?user=student").json()["warnings"]
+
+
+def test_old_plan_is_upgraded_once(c):
+    store = app.state.store
+
+    async def go():
+        await store.delete_doc("program_courses", programs.PLAN_MARK)
+        for gid in ("g-is21", "g-is22"):
+            g = await store.get_doc("groups", gid)
+            await store.save_doc("groups", g | {"term_no": 2})
+        await store.save_doc("program_courses", {
+            "id": "6B06102:cdemo3", "program": "6B06102", "course": "cdemo3", "cycle": "pd", "component": "vk",
+            "term": 4, "state": "approved", "proposed_by": "teacher", "decided_by": "admin"})
+        await programs.seed_classification(store)
+        return (await store.get_doc("program_courses", programs.PLAN_MARK),
+                await store.get_doc("program_courses", "6B06102:cdemo3"), await store.get_doc("groups", "g-is21"))
+    mark, kept, g = asyncio.run(go())
+    assert mark and mark["term"] == 1
+    assert kept["term"] == 4 and kept["proposed_by"] == "teacher"   # решение людей не трогаем
+    assert g["term_no"] == 1
 
 
 def test_teacher_proposes_admin_approves(c, monkeypatch):
@@ -128,14 +167,14 @@ def test_admin_programs_and_groups(c):
     assert c.put(f"/api/campus/groups/{g['id']}", json={"program": ""}).json()["program"] is None
     assert c.delete(f"/api/campus/programs/{pid}").status_code == 204
     lst = {x["code"]: x for x in c.get("/api/campus/programs").json()}
-    assert lst["6B06102"]["courses"] == 8 and lst["6B06102"]["groups"] == ["ИС-21", "ИС-22"]
+    assert lst["6B06102"]["courses"] == 21 and lst["6B06102"]["groups"] == ["ИС-21", "ИС-22"]
     d = c.get("/api/campus/programs/6B06102").json()
     assert d["items"][0]["term"] == 1
 
 
 def test_category_in_use_cannot_be_deleted(c):
     assert c.delete("/api/campus/categories/cat-web").status_code == 409
-    n = c.post("/api/campus/categories", json={"name": "Математика", "icon": "➗", "color": "orange"}).json()
+    n = c.post("/api/campus/categories", json={"name": "Робототехника", "icon": "🤖", "color": "orange"}).json()
     assert c.delete(f"/api/campus/categories/{n['id']}").status_code == 204
 
 

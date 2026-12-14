@@ -125,7 +125,8 @@ async def enrollment(uid: str) -> dict:
         if r["id"] in past:
             r["past_term"] = terms[r["id"]]
     plan = await programs.annotate_for_student(uid, rows, g)
-    return {"limit": limit, "program": plan["program"], "term_no": plan["term_no"], "used": used, "left": limit - used, "enrolled": mine, "past": past,
+    budget = programs.term_budget(rows, limit) if plan["program"] else None
+    return {"limit": limit, "program": plan["program"], "term_no": plan["term_no"], "budget": budget, "used": used, "left": limit - used, "enrolled": mine, "past": past,
             "group": {"id": g["id"], "name": g["name"], "semester": sem_name} if g else None,
             "semester": semesters.out(sem) if sem else {"id": None, "name": "", "phase": semesters.phase(None)},
             "courses": rows}
@@ -190,7 +191,7 @@ async def enroll(body: EnrollIn, p: Principal = P) -> dict:
     _gate(state, "add")
     if not row["open"]:
         raise HTTPException(409, "Запись на этот курс закрыта")
-    programs.check_enroll(row)
+    programs.check_enroll(row, state)
     if state["used"] + row["credits"] > state["limit"]:
         raise HTTPException(409, f"Не хватает кредитов: осталось {state['left']}, курс стоит {row['credits']}")
     doc = await store.get_doc("enroll", uid) or {"id": uid, "courses": []}

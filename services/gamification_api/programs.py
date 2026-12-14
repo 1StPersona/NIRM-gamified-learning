@@ -211,11 +211,35 @@ async def annotate_for_student(uid: str, rows: list[dict], group: dict | None) -
                          "degree": prog.get("degree")} if prog else None), "term_no": term}
 
 
-def check_enroll(row: dict) -> None:
+def term_budget(rows: list[dict], limit: int) -> dict:
+    """Кредиты текущего семестра: обязательная часть, бюджет на выбор и резерв под ещё не взятые обязательные.
+
+    Норма семестра (обычно 30 ECTS) равна лимиту группы. Обязательные предметы (ОК, ВК) семестра идут первыми,
+    остаток (limit − обязательные) студент тратит на предметы по выбору или на свободный выбор.
+    """
+    req = [r for r in rows if r.get("kind") == "required" and r.get("this_term") and not r.get("past_term")]
+    req_credits = sum(r["credits"] for r in req)
+    reserved = sum(r["credits"] for r in req if not r.get("is_enrolled"))
+    chosen = sum(r["credits"] for r in rows if r.get("is_enrolled") and r not in req)
+    budget = max(0, limit - req_credits)
+    options = [r for r in rows if r.get("kind") == "elective" and r.get("this_term")]
+    return {"norm": limit, "required": req_credits, "required_count": len(req), "reserved": reserved,
+            "elective_budget": budget, "elective_used": chosen, "elective_left": max(0, budget - chosen),
+            "elective_options": len(options)}
+
+
+def check_enroll(row: dict, state: dict | None = None) -> None:
     if row.get("blocked_by"):
         need = round(PASS_SHARE * 100)
         raise HTTPException(409, "Сначала пройдите пререквизит: " + ", ".join(row["blocked_by"])
                             + f" (нужно решить не меньше {need}% задач)")
+    b = (state or {}).get("budget")
+    if not b or not b["reserved"] or (row.get("kind") == "required" and row.get("this_term")):
+        return
+    if state["used"] + row["credits"] + b["reserved"] > state["limit"]:
+        free = max(0, state["limit"] - state["used"] - b["reserved"])
+        raise HTTPException(409, f"Оставьте место для обязательных предметов семестра ({b['reserved']} кр.). "
+                                 f"На предметы по выбору осталось {free} кр., а этот стоит {row['credits']}")
 
 
 def check_drop(row: dict) -> None:
@@ -254,12 +278,17 @@ async def study_plan(user: str | None = Query(None, pattern=USER_ID), p: Princip
             "category": r.get("category"), "level": r.get("level"), "blocked_by": r.get("blocked_by", []),
             "open": r.get("open", True)})
     order = {"ok": 0, "vk": 1, "kv": 2}
+    norm = round((prog.get("total_credits") or 240) / (prog.get("terms") or 8))
     term_rows = []
     for t in sorted(terms):
         items = sorted(terms[t], key=lambda x: (order.get(x["component"], 9), x["title"]))
         req = [i for i in items if i["component"] in REQUIRED]
+        req_cr = sum(i["credits"] for i in req)
+        el_taken = sum(i["credits"] for i in items if i["component"] not in REQUIRED
+                       and i["status"] in ("done", "enrolled", "past"))
         term_rows.append({"term": t, "current": t == term_now, "past": bool(term_now and t < term_now),
-                          "items": items, "credits": sum(i["credits"] for i in req),
+                          "items": items, "credits": req_cr, "norm": norm,
+                          "elective_needed": max(0, norm - req_cr), "elective_taken": el_taken,
                           "elective_credits": sum(i["credits"] for i in items if i["component"] not in REQUIRED),
                           "taken": sum(i["credits"] for i in items if i["status"] in ("done", "enrolled", "past"))})
     free = [{"id": r["id"], "title": r["title"], "credits": r["credits"],
@@ -278,6 +307,13 @@ async def study_plan(user: str | None = Query(None, pattern=USER_ID), p: Princip
             warnings.append({"code": "missing_required", "courses": [i["id"] for i in missing],
                              "text": "Не записаны обязательные предметы этого семестра: "
                                      + ", ".join(i["title"] for i in missing)})
+        if cur:
+            free_now = sum(f["credits"] for f in free if f["status"] == "enrolled")
+            short = cur["elective_needed"] - cur["elective_taken"] - free_now
+            if short > 0:
+                warnings.append({"code": "electives", "credits": short,
+                                 "text": f"До нормы семестра ({norm} кр.) не хватает {short} кр.: выберите предметы "
+                                         "по выбору (КВ) или свободного выбора"})
         behind = [i for t in term_rows if t["past"] for i in t["items"]
                   if i["component"] in REQUIRED and i["status"] == "planned"]
         if behind:
@@ -290,7 +326,7 @@ async def study_plan(user: str | None = Query(None, pattern=USER_ID), p: Princip
             "group": state["group"], "term_no": term_now, "terms": term_rows, "free": free,
             "semester": state["semester"], "limit": state["limit"], "used": state["used"],
             "totals": {"required": req_total, "plan": sum(i["credits"] for i in plan_ids), "done": done,
-                       "in_work": in_work, "norm": prog.get("total_credits")},
+                       "in_work": in_work, "norm": prog.get("total_credits"), "term_norm": norm},
             "warnings": warnings}
 
 
@@ -672,43 +708,74 @@ SEED_PROGRAMS = [
      "description": "Разработка программного обеспечения: алгоритмы, ООП, архитектура и качество кода.",
      "total_credits": 240, "terms": 8},
 ]
+# Учебный план v2: по 30 кредитов ECTS на семестр (240 за 8 семестров бакалавриата).
+# Обязательная часть (ОК + ВК) занимает 21 кредит в 1–2 семестрах и 15 в 3-м; остальное студент добирает
+# предметами по выбору (КВ) из каталога элективных дисциплин. Выбор шире бюджета, так что выбор настоящий.
 # программа: [(курс, цикл, компонент, семестр)]
+_TERM1 = [("cdemo7", "ood", "ok", 1), ("cdemo8", "ood", "ok", 1), ("cdemo9", "ood", "ok", 1),
+          ("python", "bd", "vk", 1), ("arena", "bd", "kv", 1), ("cdemo4", "bd", "kv", 1), ("cdemo10", "bd", "kv", 1)]
 SEED_PLAN = {
-    "6B06102": [("python", "bd", "ok", 1), ("arena", "bd", "vk", 1), ("cdemo4", "bd", "kv", 1),
-                  ("cdemo1", "bd", "ok", 2), ("cdemo2", "bd", "ok", 2), ("cdemo3", "pd", "kv", 2),
-                  ("cdemo5", "pd", "vk", 3), ("cdemo6", "pd", "kv", 3)],
-    "6B06101": [("python", "bd", "ok", 1), ("arena", "bd", "kv", 1), ("cdemo5", "bd", "ok", 2),
-                  ("cdemo1", "bd", "ok", 2), ("cdemo2", "pd", "vk", 3), ("cdemo6", "pd", "kv", 3)],
+    "6B06102": _TERM1 + [
+        ("cdemo11", "ood", "ok", 2), ("cdemo1", "bd", "vk", 2), ("cdemo2", "bd", "vk", 2), ("cdemo5", "bd", "vk", 2),
+        ("cdemo3", "bd", "kv", 2), ("cdemo6", "bd", "kv", 2), ("cdemo12", "bd", "kv", 2),
+        ("cdemo13", "pd", "vk", 3), ("cdemo14", "pd", "vk", 3), ("cdemo15", "pd", "vk", 3),
+        ("cdemo16", "pd", "kv", 3), ("cdemo17", "pd", "kv", 3), ("cdemo18", "pd", "kv", 3), ("cdemo19", "pd", "kv", 3)],
+    "6B06101": _TERM1 + [
+        ("cdemo11", "ood", "ok", 2), ("cdemo1", "bd", "vk", 2), ("cdemo5", "bd", "vk", 2), ("cdemo12", "bd", "vk", 2),
+        ("cdemo2", "bd", "kv", 2), ("cdemo6", "bd", "kv", 2), ("cdemo3", "bd", "kv", 2),
+        ("cdemo14", "pd", "vk", 3), ("cdemo18", "pd", "vk", 3), ("cdemo13", "pd", "vk", 3),
+        ("cdemo16", "pd", "kv", 3), ("cdemo17", "pd", "kv", 3), ("cdemo19", "pd", "kv", 3), ("cdemo15", "pd", "kv", 3)],
 }
+PLAN_MARK = "6B06102:cdemo7"   # связь, по которой видно, что план v2 уже записан
 
 
 async def seed_classification(store) -> None:
-    """Направления, навыки, две программы и классификация стартовых курсов. Только если направлений ещё нет."""
-    if await store.list_docs("categories"):
+    """Направления, навыки, программы и классификация стартовых курсов.
+
+    Новая база получает всё сразу. Старая (план v1) обновляется один раз: добавляются новые курсы, направления,
+    навыки и классификация, связи программ, созданные сидом, заменяются планом v2, а группы ИС-21/ИС-22
+    переходят на 1-й семестр. То, что меняли администратор и преподаватели, не трогается.
+    """
+    from . import catalog_seed as cs
+    await cs.seed_extra_courses(store)
+    fresh = not await store.list_docs("categories")
+    if not fresh and await store.get_doc("program_courses", PLAN_MARK):
         return
     now = _now()
-    for cid, name, icon, color, sort in SEED_CATEGORIES:
-        await store.save_doc("categories", {"id": cid, "name": name, "icon": icon, "color": color, "sort": sort})
+    have_cats = {c["id"] for c in await store.list_docs("categories")}
+    for cid, name, icon, color, sort in SEED_CATEGORIES + cs.EXTRA_CATEGORIES:
+        if cid not in have_cats:
+            await store.save_doc("categories", {"id": cid, "name": name, "icon": icon, "color": color, "sort": sort})
+    have_sk = {s["id"] for s in await store.list_docs("skills")}
     sk = {}
-    for name in SEED_SKILLS:
+    for name in SEED_SKILLS + cs.EXTRA_SKILLS:
         sk[name] = slug(name, "sk")
-        await store.save_doc("skills", {"id": sk[name], "name": name})
+        if sk[name] not in have_sk:
+            await store.save_doc("skills", {"id": sk[name], "name": name})
+            have_sk.add(sk[name])
     have = {c["id"] for c in await store.list_courses()} | {"python", "arena"}
-    for cid, (cat, level, names, pre) in SEED_META.items():
+    for cid, (cat, level, names, pre) in (SEED_META | cs.EXTRA_META).items():
         if cid in have and not await store.get_doc("course_meta", cid):
             await store.save_doc("course_meta", {"id": cid, "category": cat, "level": level,
                                                  "skills": [sk[n] for n in names],
                                                  "prereqs": [{"course": c, "strict": s} for c, s in pre if c in have],
                                                  "updated_at": now, "updated_by": "seed"})
+    have_progs = {p["id"] for p in await store.list_docs("programs")}
+    old = await store.list_docs("program_courses")
     for pr in SEED_PROGRAMS:
-        await store.save_doc("programs", pr | {"created_at": now})
+        if pr["id"] not in have_progs:
+            await store.save_doc("programs", pr | {"created_at": now})
+        for ln in old:
+            if ln.get("program") == pr["id"] and ln.get("proposed_by") == "seed":
+                await store.delete_doc("program_courses", ln["id"])
+        taken = {ln["course"] for ln in old if ln.get("program") == pr["id"] and ln.get("proposed_by") != "seed"}
         for cid, cycle, comp, term in SEED_PLAN[pr["id"]]:
-            if cid in have:
+            if cid in have and cid not in taken:
                 await store.save_doc("program_courses", {
                     "id": f"{pr['id']}:{cid}", "program": pr["id"], "course": cid, "cycle": cycle, "component": comp,
                     "term": term, "state": "approved", "note": "", "proposed_by": "seed", "decided_by": "seed",
                     "updated_at": now})
     for gid in ("g-is21", "g-is22"):
         g = await store.get_doc("groups", gid)
-        if g and not g.get("program"):
-            await store.save_doc("groups", g | {"program": "6B06102", "term_no": 2})
+        if g and (not g.get("program") or (g.get("program") == "6B06102" and g.get("term_no") == 2)):
+            await store.save_doc("groups", g | {"program": g.get("program") or "6B06102", "term_no": 1})
