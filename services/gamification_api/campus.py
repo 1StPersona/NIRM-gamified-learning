@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from . import catalog, courses
+from . import catalog, courses, semesters
 from .auth import Principal, get_principal, me, require_roles
 
 USER_ID = r"^[\w.@-]{1,64}$"
@@ -102,18 +102,31 @@ class EnrollIn(BaseModel):
 
 
 async def enrollment(uid: str) -> dict:
+    """Запись студента в текущем семестре его группы.
+
+    Документ "enroll": {id, courses, terms: {курс: название семестра}}. Курсы прошлых семестров остаются
+    доступными (можно решать), но не тратят кредиты нового семестра и не отписываются.
+    """
     store = _store()
     g = await group_of(uid)
     limit = int(g.get("credit_limit", DEFAULT_LIMIT)) if g else DEFAULT_LIMIT
-    mine = (await store.get_doc("enroll", uid) or {}).get("courses", [])
+    sem_name = (g.get("semester") or "") if g else ""
+    sem = await semesters.by_name(sem_name)
+    doc = await store.get_doc("enroll", uid) or {}
+    terms = doc.get("terms") or {}
     rows = await catalog_rows()
     by_id = {r["id"]: r for r in rows}
-    mine = [c for c in mine if c in by_id]
+    allc = [c for c in doc.get("courses", []) if c in by_id]
+    mine = [c for c in allc if (terms.get(c) or sem_name) == sem_name]
+    past = [c for c in allc if c not in mine]
     used = sum(by_id[c]["credits"] for c in mine)
     for r in rows:
         r["is_enrolled"] = r["id"] in mine
-    return {"limit": limit, "used": used, "left": limit - used, "enrolled": mine,
-            "group": {"id": g["id"], "name": g["name"], "semester": g.get("semester", "")} if g else None,
+        if r["id"] in past:
+            r["past_term"] = terms[r["id"]]
+    return {"limit": limit, "used": used, "left": limit - used, "enrolled": mine, "past": past,
+            "group": {"id": g["id"], "name": g["name"], "semester": sem_name} if g else None,
+            "semester": semesters.out(sem) if sem else {"id": None, "name": "", "phase": semesters.phase(None)},
             "courses": rows}
 
 
@@ -124,12 +137,41 @@ async def is_enrolled(uid: str, course: str) -> bool:
 async def ensure_enrolled(p: Principal, uid: str, course: str) -> None:
     """В режиме Keycloak студент решает задачи только записанных курсов."""
     if p.authenticated and p.role == "student" and not await is_enrolled(uid, course):
-        raise HTTPException(403, "Сначала запишитесь на этот курс в разделе «Запись на курсы»")
+        raise HTTPException(403, "Сначала запишитесь на этот курс в разделе «Семестр»")
 
 
 @student.get("/enrollment")
 async def get_enrollment(user: str | None = Query(None, pattern=USER_ID), p: Principal = P) -> dict:
     return await enrollment(me(p, user))
+
+
+@student.get("/semesters")
+async def my_semesters(user: str | None = Query(None, pattern=USER_ID), p: Principal = P) -> dict:
+    """Семестры студента: текущий семестр группы и прошлые, в которых у него были предметы."""
+    uid = me(p, user)
+    g = await group_of(uid)
+    cur = (g.get("semester") or "") if g else ""
+    doc = await _store().get_doc("enroll", uid) or {}
+    terms = doc.get("terms") or {}
+    by_id = {r["id"]: r for r in await catalog_rows()}
+    taken: dict[str, list] = {}
+    for c in doc.get("courses", []):
+        if c in by_id:
+            taken.setdefault(terms.get(c) or cur, []).append({"id": c, "title": by_id[c]["title"],
+                                                              "credits": by_id[c]["credits"]})
+    items = []
+    for s in await semesters.all_semesters():
+        if s["name"] == cur or s["name"] in taken:
+            cs = taken.get(s["name"], [])
+            items.append(semesters.out(s) | {"current": s["name"] == cur, "courses": cs,
+                                             "credits": sum(c["credits"] for c in cs)})
+    return {"current": semesters.code_of(cur) if cur else None, "items": items}
+
+
+def _gate(state: dict, action: str) -> None:
+    ph = state["semester"]["phase"]
+    if not ph["can_add" if action == "add" else "can_drop"]:
+        raise HTTPException(409, f"{ph['label']}: {ph['note']}")
 
 
 @student.post("/enrollment")
@@ -142,11 +184,18 @@ async def enroll(body: EnrollIn, p: Principal = P) -> dict:
         raise HTTPException(404, "Курс не найден или не опубликован")
     if row["is_enrolled"]:
         return state
+    if row.get("past_term"):
+        raise HTTPException(409, f"Этот курс вы уже проходили: {row['past_term']}. Повторная запись не нужна")
+    _gate(state, "add")
     if not row["open"]:
         raise HTTPException(409, "Запись на этот курс закрыта")
     if state["used"] + row["credits"] > state["limit"]:
         raise HTTPException(409, f"Не хватает кредитов: осталось {state['left']}, курс стоит {row['credits']}")
-    await store.save_doc("enroll", {"id": uid, "courses": [*state["enrolled"], body.course], "updated_at": _now()})
+    doc = await store.get_doc("enroll", uid) or {"id": uid, "courses": []}
+    terms = doc.get("terms") or {}
+    sem = (state["group"] or {}).get("semester") or ""
+    await store.save_doc("enroll", {"id": uid, "courses": [*doc.get("courses", []), body.course],
+                                    "terms": terms | ({body.course: sem} if sem else {}), "updated_at": _now()})
     return await enrollment(uid)
 
 
@@ -154,8 +203,15 @@ async def enroll(body: EnrollIn, p: Principal = P) -> dict:
 async def drop(course: str, user: str | None = Query(None, pattern=USER_ID), p: Principal = P) -> dict:
     uid = me(p, user)
     store = _store()
+    state = await enrollment(uid)
+    if course in state["past"]:
+        raise HTTPException(409, "Курс прошлого семестра: от него нельзя отписаться")
+    if course not in state["enrolled"]:
+        return state
+    _gate(state, "drop")
     d = await store.get_doc("enroll", uid) or {"id": uid, "courses": []}
     d["courses"] = [c for c in d["courses"] if c != course]
+    d["terms"] = {k: v for k, v in (d.get("terms") or {}).items() if k != course}
     d["updated_at"] = _now()
     await store.save_doc("enroll", d)
     return await enrollment(uid)

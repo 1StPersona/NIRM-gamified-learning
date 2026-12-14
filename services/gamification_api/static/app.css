@@ -671,3 +671,37 @@ body[data-role="admin"] { --q-grad: linear-gradient(135deg, #1e1b4b 0%, #4338ca 
   .nq-ctask { grid-template-columns: 30px minmax(0, 1fr); }
   .nq-ctask .nq-diff, .nq-ctask-act { grid-column: 2; }
 }
+
+/* ---------- семестр: переключатель, этапы, статус ---------- */
+.nq-sem-switch { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 14px; padding-bottom: 2px; }
+.nq-sem-tab { display: flex; flex-direction: column; gap: 2px; min-width: 150px; padding: 10px 14px; border-radius: var(--r-card);
+  border: 1px solid var(--border); background: var(--s1); color: inherit; text-decoration: none; }
+.nq-sem-tab span { font-size: var(--fs-1); color: var(--muted); }
+.nq-sem-tab.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.nq-sem-card { padding: 20px 22px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 16px;
+  background: linear-gradient(135deg, var(--accent-soft), transparent 55%), var(--s1); }
+.nq-sem-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.nq-sem-top h2 { margin: 2px 0 0; font-size: var(--fs-6, 22px); }
+.nq-timeline { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; counter-reset: tl; }
+.nq-timeline li { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 0 12px 0 0; }
+.nq-timeline li::before { content: ""; position: absolute; top: 13px; left: 30px; right: 0; height: 3px; border-radius: 3px; background: var(--s3); }
+.nq-timeline li:last-child::before { display: none; }
+.nq-timeline li.done::before { background: var(--q-grad-green); }
+.nq-tl-dot { position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 6px;
+  font-weight: 700; font-size: var(--fs-2); background: var(--s3); color: var(--muted); }
+.nq-timeline li.done .nq-tl-dot { background: var(--q-grad-green); color: var(--q-on-grad); }
+.nq-timeline li.now .nq-tl-dot { background: var(--q-grad); color: var(--q-on-grad); box-shadow: 0 0 0 5px var(--accent-soft); }
+.nq-timeline li.now b { color: var(--accent); }
+.nq-tl-date { font-size: var(--fs-2); font-weight: 600; }
+.nq-timeline .nq-sub { font-size: var(--fs-1); }
+.nq-sem-note { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-btn); background: var(--s2); font-size: var(--fs-2); }
+.nq-sem-note svg { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; color: var(--accent); }
+.nq-sem-note.warn { background: var(--amber-soft); color: var(--amber-text); }
+.nq-sem-note.warn svg { color: var(--amber-text); }
+@media (max-width: 700px) {
+  .nq-timeline { grid-template-columns: 1fr; gap: 12px; }
+  .nq-timeline li { display: grid; grid-template-columns: 28px auto 1fr; column-gap: 10px; align-items: center; padding: 0; }
+  .nq-timeline li::before { display: none; }
+  .nq-tl-dot { margin: 0; grid-row: span 2; }
+  .nq-timeline li .nq-sub { grid-column: 2 / 4; }
+}

@@ -9,6 +9,7 @@
 import os
 
 os.environ.setdefault("NIRM_DEV_NO_AUTH", "1")
+os.environ.setdefault("NIRM_SEED_SEMESTERS", "0")   # без сроков запись открыта; сроки задают сами тесты семестров
 
 PG = os.getenv("TEST_DATABASE_URL")
 

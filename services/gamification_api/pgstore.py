@@ -42,6 +42,7 @@ SOURCE_CODE = {v: k for k, v in SOURCE_TYPE.items()}
 STATE = {"draft": 1, "published": 2}
 STATE_CODE = {v: k for k, v in STATE.items()}
 DEFAULT_SEMESTER = "Текущий семестр"
+SEM_COLS = "code, name_ru, date_from, date_to, registration_from, registration_to, change_to"
 
 COURSE_COLS = {"id", "title", "description", "credits", "status", "source", "created_by", "tasks", "open"}
 TASK_COLS = {"id", "kind", "title", "topic", "question", "code", "answer", "explanation", "difficulty",
@@ -511,6 +512,10 @@ class PostgresStore:
             if kind == "enroll":
                 await cur.execute("""SELECT DISTINCT p.login FROM edu.course_enrollment e JOIN edu.person p ON p.id = e.person_id""")
                 return [await self._enroll_doc(cur, login) for (login,) in await cur.fetchall()]
+            if kind == "semesters":
+                await cur.execute(f"""SELECT {SEM_COLS} FROM edu.semester WHERE is_active AND name_ru <> %s ORDER BY date_from""",
+                                  (DEFAULT_SEMESTER,))
+                return [self._sem_doc(*r) for r in await cur.fetchall()]
             if kind == "course_settings":
                 await cur.execute("SELECT code, is_open FROM edu.course WHERE is_active AND code IS NOT NULL")
                 return [{"id": code, "open": op} for code, op in await cur.fetchall()]
@@ -528,6 +533,10 @@ class PostgresStore:
             if kind == "enroll":
                 d = await self._enroll_doc(cur, doc_id)
                 return d if d["courses"] or d.get("_any") else None
+            if kind == "semesters":
+                await cur.execute(f"SELECT {SEM_COLS} FROM edu.semester WHERE code = %s AND is_active", (doc_id,))
+                row = await cur.fetchone()
+                return self._sem_doc(*row) if row else None
             if kind == "course_settings":
                 await cur.execute("SELECT code, is_open FROM edu.course WHERE code = %s", (doc_id,))
                 row = await cur.fetchone()
@@ -542,6 +551,13 @@ class PostgresStore:
         if seen:
             d["last_seen"] = _iso(seen)
         return d
+
+    @staticmethod
+    def _sem_doc(code, name, starts, ends, rf, rt, ct) -> dict:
+        iso = lambda d: d.isoformat() if d else None   # noqa: E731
+        # date_from обязателен в edu.semester: у семестра, созданного по названию группы, сроки не заданы
+        return {"id": code, "name": name, "starts": iso(starts) if rt else None, "ends": iso(ends),
+                "reg_from": iso(rf), "reg_to": iso(rt), "change_to": iso(ct)}
 
     async def _group_doc(self, cur, code) -> dict | None:
         await cur.execute("""SELECT g.id, g.name_ru, g.credit_limit, g.create_at, s.name_ru FROM edu.study_group g
@@ -560,15 +576,18 @@ class PostgresStore:
                 "credit_limit": limit, "teachers": teachers, "members": members, "created_at": _iso(created)}
 
     async def _enroll_doc(self, cur, login) -> dict:
-        await cur.execute("""SELECT c.code, e.update_at FROM edu.course_enrollment e JOIN edu.person p ON p.id = e.person_id
-                             JOIN edu.course c ON c.id = e.course_id WHERE p.login = %s AND e.is_active
+        await cur.execute("""SELECT c.code, e.update_at, s.name_ru FROM edu.course_enrollment e
+                             JOIN edu.person p ON p.id = e.person_id JOIN edu.course c ON c.id = e.course_id
+                             JOIN edu.semester s ON s.id = e.semester_id WHERE p.login = %s AND e.is_active
                              ORDER BY e.update_at, e.id""", (login,))
-        rows = await cur.fetchall()
+        full = await cur.fetchall()
+        rows = [(c, u) for c, u, _ in full]
+        terms = {c: n for c, _, n in full if n != DEFAULT_SEMESTER}
         await cur.execute("""SELECT count(*) FROM edu.course_enrollment e JOIN edu.person p ON p.id = e.person_id
                              WHERE p.login = %s""", (login,))
         any_rows = (await cur.fetchone())[0] > 0
-        return {"id": login, "courses": [c for c, _ in rows], "updated_at": _iso(max((u for _, u in rows), default=None)),
-                "_any": any_rows} if any_rows else {"id": login, "courses": []}
+        return {"id": login, "courses": [c for c, _ in rows], "terms": terms,
+                "updated_at": _iso(max((u for _, u in rows), default=None)), "_any": any_rows} if any_rows else {"id": login, "courses": []}
 
     async def save_doc(self, kind, doc):
         async with self._conn() as cur:
@@ -585,6 +604,19 @@ class PostgresStore:
                 return
             if kind == "enroll":
                 await self._save_enroll(cur, doc)
+                return
+            if kind == "semesters":
+                await cur.execute(
+                    """INSERT INTO edu.semester (code, name_ru, name_kz, date_from, date_to, registration_from,
+                           registration_to, change_to, create_by, update_by, create_app, update_app)
+                       VALUES (%(c)s, %(n)s, %(n)s, COALESCE(%(st)s, %(rf)s, CURRENT_DATE), %(en)s, %(rf)s, %(rt)s, %(ct)s,
+                               %(app)s, %(app)s, %(app)s, %(app)s)
+                       ON CONFLICT (code) DO UPDATE SET name_ru = EXCLUDED.name_ru, name_kz = EXCLUDED.name_kz,
+                           date_from = EXCLUDED.date_from, date_to = EXCLUDED.date_to,
+                           registration_from = EXCLUDED.registration_from, registration_to = EXCLUDED.registration_to,
+                           change_to = EXCLUDED.change_to, is_active = true, update_at = now()""",
+                    {"c": doc["id"], "n": doc["name"], "st": doc.get("starts"), "en": doc.get("ends"),
+                     "rf": doc.get("reg_from"), "rt": doc.get("reg_to"), "ct": doc.get("change_to"), "app": APP})
                 return
             if kind == "course_settings":
                 await cur.execute("UPDATE edu.course SET is_open = %s, update_at = now() WHERE code = %s",
@@ -630,6 +662,7 @@ class PostgresStore:
         row = await cur.fetchone()
         sem = row[0] if row and row[0] else await self._semester(cur, "")
         codes = list(dict.fromkeys(doc.get("courses", [])))
+        terms = doc.get("terms") or {}
         await cur.execute("SELECT id, code, credits FROM edu.course WHERE code = ANY(%s)", (codes,))
         found = {code: (cid, cr) for cid, code, cr in await cur.fetchall()}
         ids = [found[c][0] for c in codes if c in found]
@@ -644,8 +677,11 @@ class PostgresStore:
                        create_app, update_app) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT (person_id, course_id) DO UPDATE SET
                        update_at = CASE WHEN edu.course_enrollment.is_active THEN edu.course_enrollment.update_at ELSE now() END,
+                       semester_id = CASE WHEN edu.course_enrollment.is_active THEN edu.course_enrollment.semester_id
+                                          ELSE EXCLUDED.semester_id END,
                        is_active = true""",
-                (pid, cid, sem, cr, doc["id"], doc["id"], APP, APP))
+                (pid, cid, await self._semester(cur, terms[code]) if terms.get(code) else sem, cr,
+                 doc["id"], doc["id"], APP, APP))
 
     async def delete_doc(self, kind, doc_id):
         async with self._conn() as cur:

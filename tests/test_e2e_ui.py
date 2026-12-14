@@ -118,7 +118,8 @@ def test_phone_width_has_no_horizontal_scroll(browser, base_url, theme):
                                        "#/analytics", "#/cabinet")]
     routes += [("student", r) for r in ("#/home", "#/enroll", "#/tasks", "#/task/q48", "#/leaderboard", "#/cabinet",
                                         "#/analytics", "#/task/a05", "#/task/a08")]
-    routes += [("admin", r) for r in ("#/home", "#/groups", "#/groups/new", "#/users", "#/catalog", "#/cabinet")]
+    routes += [("admin", r) for r in ("#/home", "#/semesters", "#/semesters/new", "#/groups", "#/groups/new", "#/users", "#/catalog",
+                                      "#/cabinet")]
     for role, route in routes:
         page, errors = open_page(browser, f"{base_url}/app/?user=e2e-{role}&role={role}&theme={theme}{route}", width=390)
         page.wait_for_selector("#view > *")
@@ -320,7 +321,7 @@ def test_theme_toggle_is_remembered(browser, base_url):
 
 
 def test_three_cabinets_have_their_own_menus(browser, base_url):
-    menus = {"student": "Запись на курсы", "teacher": "Мои курсы", "admin": "Группы"}
+    menus = {"student": "Рейтинг", "teacher": "Мои курсы", "admin": "Группы"}
     for role, item in menus.items():
         page, errors = open_page(browser, f"{base_url}/app/?user=menu-{role}&role={role}")
         pw.expect(page.locator(".nq-nav", has_text=item)).to_be_visible()
@@ -382,3 +383,17 @@ def test_study_consent_pretest_and_surveys(browser, base_url, monkeypatch):
     expect(page.locator("h2")).to_have_text("Спасибо за участие!")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors and not t_err
+
+
+def test_admin_sets_semester_dates_and_student_sees_stage(browser, base_url):
+    page, errors = open_page(browser, f"{base_url}/app/?user=e2e-adm&role=admin#/semesters/new")
+    f = page.locator("#s-form")
+    f.locator("input[name=name]").fill("Весна E2E")
+    f.locator("input[name=reg_from]").fill("2020-01-01")
+    f.locator("input[name=reg_to]").fill("2099-01-10")
+    pw.expect(page.locator("#s-preview .nq-timeline li")).to_have_count(4)
+    f.get_by_role("button", name="Создать семестр").click()
+    row = page.locator("tr", has_text="Весна E2E")
+    pw.expect(row).to_contain_text("Идёт регистрация")
+    pw.expect(row).to_contain_text("17 янв")                            # неделя замены по умолчанию +7 дней
+    assert not errors

@@ -283,7 +283,7 @@
   }
   function setCourse(id) { S.course = id; localStorage.setItem("nq.course", id); paintHead(); }
   const TITLES = { analytics: "Аналитика", cabinet: "Личный кабинет", leaderboard: "Рейтинг", group: "Студенты", admin: "Мои курсы",
-    enroll: "Запись на курсы", study: "Исследование", groups: "Группы", users: "Пользователи", catalog: "Каталог курсов" };
+    enroll: "Семестр", study: "Исследование", semesters: "Семестры", groups: "Группы", users: "Пользователи", catalog: "Каталог курсов" };
   function paintTitle(view) {
     S.view = view;
     document.body.dataset.view = view || "home";
@@ -1811,22 +1811,68 @@
           ["3", "Растите", "Опыт, уровни, значки и серия дней подряд"]].map(([k, t, d]) => `<div class="card nq-step"><span class="nq-step-n">${k}</span><b>${t}</b><span class="nq-sub">${d}</span></div>`).join("")}
       </div>`;
   }
+  // ---------- студент: семестр и регистрация на предметы ----------
+  const dRu = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long" }) : "—";
+  const dSh = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(".", "") : "…";
+  const PHASE_CHIP = { open: "chip-green", soon: "chip-gray", registration: "chip-green", change: "chip-amber", locked: "chip-blue", finished: "chip-gray" };
+  const phaseChip = (ph) => `<span class="chip ${PHASE_CHIP[ph.code] || "chip-gray"}">${esc(ph.label)}</span>`;
+  function semTimeline(s) {
+    const ph = s.phase;
+    if (ph.code === "open") return "";
+    const at = { soon: -1, registration: 0, change: 1, locked: 2, finished: 4 }[ph.code];
+    const steps = [["Регистрация", `${dSh(s.reg_from)} – ${dSh(s.reg_to)}`, "выбираете предметы"],
+      ["Неделя замены", `до ${dSh(s.change_to)}`, "можно заменить предмет"],
+      ["Обучение", s.starts ? `${dSh(s.starts)} – ${dSh(s.ends)}` : "после замены", "набор зафиксирован"],
+      ["Итоги", s.ends ? `после ${dSh(s.ends)}` : "в конце семестра", "оценки и сертификат"]];
+    return `<ol class="nq-timeline" aria-label="Этапы семестра">${steps.map(([t, d, h], i) =>
+      `<li class="${i < at ? "done" : i === at ? "now" : ""}"${i === at ? ' aria-current="step"' : ""}><span class="nq-tl-dot">${i < at ? "✓" : i + 1}</span>
+        <b>${t}</b><span class="nq-tl-date num">${d}</span><span class="nq-sub">${h}</span></li>`).join("")}</ol>`;
+  }
   async function viewEnroll(params, rid) {
     const filter = ["mine", "open"].includes(params.get("f")) ? params.get("f") : "all";
-    $view.innerHTML = loading("каталог курсов");
-    let e;
+    $view.innerHTML = loading("семестр");
+    let e, sm;
     const load = async () => {
-      try { e = await api(`/api/enrollment?user=${enc(S.user)}`); } catch (err) { if (rid === S.renderId) errorBlock($view, "каталог", err, load); return; }
+      try { [e, sm] = await Promise.all([api(`/api/enrollment?user=${enc(S.user)}`), api(`/api/semesters?user=${enc(S.user)}`)]); }
+      catch (err) { if (rid === S.renderId) errorBlock($view, "семестр", err, load); return; }
       if (rid !== S.renderId) return;
       paint();
     };
+    function switcher(selId) {
+      if (sm.items.length < 2) return "";
+      return `<div class="nq-sem-switch" role="tablist" aria-label="Семестры">${sm.items.map((x) =>
+        `<a role="tab" aria-selected="${x.id === selId}" class="nq-sem-tab${x.id === selId ? " active" : ""}" href="#/enroll${x.current ? "" : "?s=" + enc(x.id)}">
+          <b>${esc(x.name)}</b><span>${x.current ? esc(x.phase.label) : `${x.courses.length} ${plural(x.courses.length, "курс", "курса", "курсов")} · ${x.credits} кр.`}</span></a>`).join("")}</div>`;
+    }
+    function paintPast(x) {
+      $view.innerHTML = `${switcher(x.id)}
+        <section class="card nq-sem-card"><div class="nq-sem-top"><div><div class="nq-eyebrow">Семестр</div><h2>${esc(x.name)}</h2></div>${phaseChip(x.phase)}</div>
+          ${semTimeline(x)}<div class="nq-sub">${esc(x.phase.note)}</div></section>
+        <div class="nq-sec-h"><h2>Пройденные предметы</h2><span class="muted num">${x.credits} ${plural(x.credits, "кредит", "кредита", "кредитов")}</span></div>
+        ${x.courses.length ? `<div class="nq-course-grid wide">${x.courses.map((c, i) => `<article class="card nq-course">
+          <div class="nq-course-cover ${coverClass(c, i)}"><div class="nq-course-ic" aria-hidden="true">${courseIcon(c)}</div><span class="chip">${c.credits} кр.</span></div>
+          <div class="nq-course-body"><h3>${esc(c.title)}</h3><div class="nq-course-foot"><span class="chip chip-gray">Пройден</span><span style="flex:1"></span>
+            <a class="btn btn-secondary btn-sm" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Открыть задания</a></div></div></article>`).join("")}</div>`
+          : emptyArt("Здесь пусто", "В этом семестре у вас не было предметов")}`;
+      $view.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => setCourse(a.dataset.go));
+    }
     function paint(msg) {
-      const rows = e.courses.filter((c) => filter === "mine" ? c.is_enrolled : filter === "open" ? !c.is_enrolled && c.open : true);
-      $view.innerHTML = `<div class="nq-enroll-head">
+      const sel = params.get("s");
+      const past = sel && sm.items.find((x) => x.id === sel && !x.current);
+      if (past) return paintPast(past);
+      const sem = e.semester, ph = sem.phase;
+      const rows = e.courses.filter((c) => filter === "mine" ? c.is_enrolled : filter === "open" ? !c.is_enrolled && !c.past_term && c.open : true);
+      const lockedNote = ph.code === "soon" ? "Регистрация ещё не открыта" : ph.code === "locked" || ph.code === "finished" ? "Набор зафиксирован" : "";
+      $view.innerHTML = `${switcher(sm.current)}
+        <section class="card nq-sem-card ${ph.code}"><div class="nq-sem-top"><div><div class="nq-eyebrow">${e.group ? `Группа ${esc(e.group.name)}` : "Без группы"}</div>
+            <h2>${esc(sem.name || "Текущий семестр")}</h2></div>${phaseChip(ph)}</div>
+          ${semTimeline(sem)}
+          <div class="nq-sem-note${ph.code === "change" ? " warn" : ""}">${ICON.next}<span>${esc(ph.note)}</span></div></section>
+        <div class="nq-enroll-head">
           <div class="card nq-enroll-meter">${creditMeter(e, true)}</div>
-          <div class="card nq-enroll-mine"><div class="card-h">Мой семестр <span class="muted num" style="text-transform:none;letter-spacing:0">${e.enrolled.length} ${plural(e.enrolled.length, "курс", "курса", "курсов")}</span></div>
+          <div class="card nq-enroll-mine"><div class="card-h">Мои предметы <span class="muted num" style="text-transform:none;letter-spacing:0">${e.enrolled.length} ${plural(e.enrolled.length, "курс", "курса", "курсов")}</span></div>
             ${e.enrolled.length ? `<div class="nq-mine-list">${e.courses.filter((c) => c.is_enrolled).map((c) => `<span class="nq-mine-chip">${esc(c.title)}<b>${c.credits}</b></span>`).join("")}</div>`
-              : '<div class="nq-sub">Пока пусто. Нажмите «Записаться» у курса ниже.</div>'}</div>
+              : `<div class="nq-sub">${ph.can_add ? "Пока пусто. Нажмите «Записаться» у курса ниже." : "Вы не записаны ни на один предмет."}</div>`}</div>
         </div>
         <div class="list-filters" style="padding:0;margin:4px 0 14px;border:0;background:none">
           <div class="filter-pills" role="group" aria-label="Какие курсы показать">
@@ -1834,7 +1880,7 @@
         </div>
         <div id="en-msg">${msg || ""}</div>
         ${rows.length ? `<div class="nq-course-grid wide">${rows.map((c, i) => {
-          const can = c.open && c.credits <= e.left;
+          const can = ph.can_add && c.open && c.credits <= e.left;
           return `<article class="card nq-course${c.is_enrolled ? " current" : ""}">
             <div class="nq-course-cover ${coverClass(c, i)}"><div class="nq-course-ic" aria-hidden="true">${courseIcon(c)}</div>
               <span class="chip">${c.credits} ${plural(c.credits, "кредит", "кредита", "кредитов")}</span></div>
@@ -1844,9 +1890,12 @@
               <p class="nq-clamp muted">${esc(c.description || "")}</p>
               <div class="nq-course-foot">
                 ${c.is_enrolled ? `<span class="chip chip-green">Вы записаны</span><span class="spacer" style="flex:1"></span>
-                  <button class="btn btn-ghost btn-sm" type="button" data-drop="${esc(c.id)}">Отписаться</button>
+                  ${ph.can_drop ? `<button class="btn btn-ghost btn-sm" type="button" data-drop="${esc(c.id)}">${ph.code === "change" ? "Заменить" : "Отписаться"}</button>` : ""}
                   <a class="btn btn-primary btn-sm" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Учиться</a>`
-                : !c.open ? '<span class="chip chip-gray">Запись закрыта</span>'
+                : c.past_term ? `<span class="chip chip-gray">Пройден · ${esc(c.past_term)}</span><span style="flex:1"></span>
+                  <a class="btn btn-secondary btn-sm" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Задания</a>`
+                : !c.open ? '<span class="chip chip-gray">Запись на курс закрыта</span>'
+                : !ph.can_add ? `<span class="chip chip-gray">${lockedNote}</span>`
                 : `<span class="nq-sub">${can ? "" : `Не хватает ${c.credits - e.left} ${plural(c.credits - e.left, "кредита", "кредитов", "кредитов")}`}</span><span style="flex:1"></span>
                   <button class="btn btn-primary btn-sm" type="button" data-enroll="${esc(c.id)}"${can ? "" : " disabled"}>${ICON.plus} Записаться</button>`}
               </div></div></article>`;
@@ -1856,7 +1905,8 @@
         catch (err) { document.getElementById("en-msg").innerHTML = `<div class="toast error" role="alert" style="margin-bottom:12px">${esc(err.message)}</div>`; }
       };
       $view.querySelectorAll("[data-enroll]").forEach((b) => b.onclick = () => { b.disabled = true; act(() => api("/api/enrollment", { course: b.dataset.enroll, user_id: S.user }), "Вы записаны на курс"); });
-      $view.querySelectorAll("[data-drop]").forEach((b) => b.onclick = () => { b.disabled = true; act(() => api(`/api/enrollment/${enc(b.dataset.drop)}?user=${enc(S.user)}`, { method: "DELETE" }), "Вы отписались от курса. Прогресс по задачам сохранён."); });
+      $view.querySelectorAll("[data-drop]").forEach((b) => b.onclick = () => { b.disabled = true; act(() => api(`/api/enrollment/${enc(b.dataset.drop)}?user=${enc(S.user)}`, { method: "DELETE" }),
+        ph.code === "change" ? "Предмет освобождён: выберите вместо него другой до конца недели замены" : "Вы отписались от курса. Прогресс по задачам сохранён."); });
       $view.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => setCourse(a.dataset.go));
     }
     await load();
@@ -1941,6 +1991,65 @@
       </div>`;
   }
 
+  // ---------- администратор: семестры и сроки регистрации ----------
+  async function viewSemesters(id, rid) {
+    $view.innerHTML = loading("семестры");
+    let list;
+    try { list = await api("/api/campus/semesters"); }
+    catch (e) { if (rid === S.renderId) errorBlock($view, "семестры", e, () => viewSemesters(id, rid)); return; }
+    if (rid !== S.renderId) return;
+    if (id) { const sid = decodeURIComponent(id); return semesterForm(sid === "new" ? null : list.find((x) => x.id === sid)); }
+    $view.innerHTML = `<div class="nq-sec-h"><h2>Семестры</h2><a class="btn btn-primary btn-sm" href="#/semesters/new" style="text-decoration:none">${ICON.plus} Новый семестр</a></div>
+      <div class="nq-sub" style="margin:-4px 0 12px">Студент записывается на предметы в окно регистрации. После него ещё неделю можно заменить предмет, потом набор фиксируется.</div>
+      ${list.length ? `<div class="card card-table"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Семестр</th><th>Статус</th><th>Регистрация</th><th class="nq-hide-sm">Замена до</th><th class="nq-hide-sm">Обучение</th><th>Группы</th><th></th></tr></thead><tbody>
+        ${list.map((x) => `<tr><td><b>${esc(x.name)}</b></td><td>${phaseChip(x.phase)}</td>
+          <td class="num">${x.reg_to ? `${dSh(x.reg_from)} – ${dSh(x.reg_to)}` : '<span class="muted2">не задана</span>'}</td>
+          <td class="num nq-hide-sm">${x.change_to ? dSh(x.change_to) : "—"}</td><td class="num nq-hide-sm">${x.starts ? `${dSh(x.starts)} – ${dSh(x.ends)}` : "—"}</td>
+          <td>${x.groups.length ? esc(x.groups.join(", ")) : '<span class="muted2">—</span>'}</td>
+          <td class="right"><a class="btn btn-secondary btn-sm" href="#/semesters/${enc(x.id)}" style="text-decoration:none">Сроки</a></td></tr>`).join("")}</tbody></table></div></div>`
+        : emptyArt("Семестров пока нет", "Создайте семестр и задайте окно регистрации", '<a class="btn btn-primary btn-sm" href="#/semesters/new" style="text-decoration:none">Создать семестр</a>')}`;
+  }
+  function semesterForm(x) {
+    const v = (k) => esc(x && x[k] ? x[k] : "");
+    const dateF = (k, label, hint) => `<label class="nq-field"><span>${label}</span><input class="input" type="date" name="${k}" value="${v(k)}">${hint ? `<span class="hint">${hint}</span>` : ""}</label>`;
+    $view.innerHTML = `${backLink("#/semesters", "К семестрам")}
+      <div class="card" style="margin-top:8px;max-width:820px"><div class="card-h">${x ? esc(x.name) : "Новый семестр"} ${x ? phaseChip(x.phase) : ""}</div>
+      <form class="nq-form" id="s-form">
+        <label class="nq-field full"><span>Название</span><input class="input" name="name" required maxlength="40" value="${v("name")}" placeholder="Весна 2027"></label>
+        ${dateF("reg_from", "Регистрация открывается")}${dateF("reg_to", "Регистрация закрывается", "Включительно")}
+        ${dateF("change_to", "Замена предмета до", "Пусто — через 7 дней после регистрации")}<span></span>
+        ${dateF("starts", "Начало обучения")}${dateF("ends", "Конец семестра")}
+        <div class="full" id="s-preview"></div>
+        <div class="nq-actions full"><button class="btn btn-primary" type="submit">${x ? "Сохранить сроки" : "Создать семестр"}</button>
+          ${x ? '<button class="btn btn-secondary" type="button" id="s-close">Закрыть регистрацию сейчас</button>' : ""}
+          <a class="btn btn-ghost" href="#/semesters" style="text-decoration:none">Отмена</a></div>
+        <div id="s-msg" class="full"></div></form></div>`;
+    const f = document.getElementById("s-form");
+    const data = () => Object.fromEntries(["name", "reg_from", "reg_to", "change_to", "starts", "ends"].map((k) => [k, f[k].value || null]));
+    const preview = () => {
+      const d = data();
+      if (d.reg_to && !d.change_to) { const t = new Date(d.reg_to + "T00:00:00"); t.setDate(t.getDate() + 7); d.change_to = t.toLocaleDateString("sv-SE"); }
+      const code = !d.reg_to ? "open" : "registration";
+      document.getElementById("s-preview").innerHTML = d.reg_to ? semTimeline({ ...d, phase: { code } }) : '<div class="nq-sub">Пока окно регистрации не задано, студенты могут записываться в любое время.</div>';
+    };
+    f.oninput = preview; preview();
+    const save = async (d) => {
+      try {
+        if (x) await api(`/api/campus/semesters/${enc(x.id)}`, { method: "PUT", data: d }); else await api("/api/campus/semesters", d);
+        go("#/semesters");
+      } catch (err) { document.getElementById("s-msg").innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
+    };
+    f.onsubmit = (e) => { e.preventDefault(); save(data()); };
+    const cl = document.getElementById("s-close");
+    if (cl) cl.onclick = () => {
+      // регистрация закрыта со вчерашнего дня: с сегодня идёт неделя замены
+      const t = new Date(); t.setDate(t.getDate() - 1); const y = t.toLocaleDateString("sv-SE"); t.setDate(t.getDate() + 7);
+      const d = data(); d.reg_to = y; d.change_to = t.toLocaleDateString("sv-SE");
+      if (!d.reg_from || d.reg_from > y) d.reg_from = y;
+      save(d);
+    };
+  }
+
   async function viewGroups(id, params, rid) {
     if (id === "new") return groupForm(null, rid);
     $view.innerHTML = loading("группы");
@@ -1967,7 +2076,8 @@
     const teachers = (users || []).filter((u) => u.role === "teacher");
     const html = `<form class="nq-form" id="g-form">
         <label class="nq-field"><span>Название</span><input class="input" name="name" required maxlength="60" value="${esc(g ? g.name : "")}" placeholder="Например: ИС-23"></label>
-        <label class="nq-field"><span>Семестр</span><input class="input" name="semester" maxlength="40" value="${esc(g ? g.semester || "" : "")}" placeholder="Весна 2027"></label>
+        <label class="nq-field"><span>Семестр</span><input class="input" name="semester" maxlength="40" list="g-sems" value="${esc(g ? g.semester || "" : "")}" placeholder="Весна 2027"><datalist id="g-sems"></datalist>
+          <span class="hint">Сроки регистрации задаются в разделе <a href="#/semesters">Семестры</a></span></label>
         <label class="nq-field"><span>Лимит кредитов на семестр</span><input class="input" name="credit_limit" type="number" min="1" max="90" value="${g ? g.credit_limit : 30}" required></label>
         ${teachers.length ? `<label class="nq-field"><span>Преподаватель группы</span><select class="select" name="teacher"><option value="">Не назначен</option>
           ${teachers.map((t) => `<option value="${esc(t.id)}"${g && (g.teachers || []).includes(t.id) ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>` : ""}
@@ -1985,6 +2095,7 @@
   }
   function wireGroupForm(g) {
     const f = document.getElementById("g-form");
+    api("/api/campus/semesters").then((ls) => { const dl = document.getElementById("g-sems"); if (dl) dl.innerHTML = ls.map((x) => `<option value="${esc(x.name)}">`).join(""); }).catch(() => {});
     f.onsubmit = async (e) => {
       e.preventDefault();
       const data = { name: f.name.value, semester: f.semester.value, credit_limit: +f.credit_limit.value || 30,
@@ -2258,13 +2369,14 @@
     groups: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17c.7-1.8 2-2.7 3.5-2.7s2.8.9 3.5 2.7M14 10h4M14 14h4"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><path d="M17 8v6M14 11h6"/>',
     catalog: '<path d="M4 4h6v16H4zM10 4h4v16h-4z"/><path d="M14.5 5l4-1 2.5 15.5-4 1z"/>',
+    semesters: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
   };
   const NAVS = {
-    student: [["home", "Главная"], ["enroll", "Запись на курсы"], ["tasks", "Задания"], ["leaderboard", "Рейтинг"],
+    student: [["home", "Главная"], ["enroll", "Семестр"], ["tasks", "Задания"], ["leaderboard", "Рейтинг"],
       ["analytics", "Аналитика"], ["cabinet", "Личный кабинет"]],
     teacher: [["home", "Главная"], ["admin", "Мои курсы"], ["import", "Курс из силлабуса", "#/admin/import"],
       ["group", "Студенты"], ["analytics", "Аналитика", "#/analytics?scope=group"], ["cabinet", "Личный кабинет"]],
-    admin: [["home", "Обзор"], ["groups", "Группы"], ["users", "Пользователи"], ["catalog", "Каталог курсов"],
+    admin: [["home", "Обзор"], ["semesters", "Семестры"], ["groups", "Группы"], ["users", "Пользователи"], ["catalog", "Каталог курсов"],
       ["cabinet", "Личный кабинет"]],
   };
   const ROLE_CHIP = { student: "Кабинет студента", teacher: "Кабинет преподавателя", admin: "Администрирование" };
@@ -2282,7 +2394,7 @@
   const VIEWS = {
     student: ["home", "enroll", "tasks", "task", "leaderboard", "analytics", "cabinet", "study"],
     teacher: ["home", "admin", "group", "analytics", "cabinet", "task", "tasks"],
-    admin: ["home", "groups", "users", "catalog", "cabinet"],
+    admin: ["home", "semesters", "groups", "users", "catalog", "cabinet"],
   };
 
   // ---------- маршрутизация ----------
@@ -2320,6 +2432,7 @@
     paintTitle(view);
     paintSideUser();
     if (role === "admin") {
+      if (view === "semesters") return viewSemesters(id, rid);
       if (view === "groups") return viewGroups(id, params, rid);
       if (view === "users") return viewUsers(params, rid);
       if (view === "catalog") return viewCatalog(params, rid);

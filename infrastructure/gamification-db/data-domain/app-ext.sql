@@ -10,6 +10,8 @@
 --   · course.extra_data, task.extra_data — поля, у которых нет столбца (дата импорта
 --     силлабуса, номер последней задачи и т. п.): курс читается обратно без потерь.
 --   · study_group.semester_id — у группы есть семестр (в интерфейсе админа), в edu.sql связи не было.
+--   · semester.registration_from/_to, change_to — окно регистрации на предметы и неделя замены
+--     (add/drop) после него; NULL = сроки не заданы, запись открыта.
 --   · person.role_cache — роль из токена Keycloak для списка пользователей у администратора
 --     (мастер ролей остаётся в AD, здесь только кэш, как ФИО и почта).
 --   · learner_profile.first_try_count, is_condition_fixed — счётчик для значка «Снайпер» и
@@ -33,6 +35,12 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 COMMENT ON COLUMN edu.course.code IS 'Текстовый идентификатор курса в API (python, arena, c1a2b3)';
 COMMENT ON COLUMN edu.task.task_code IS 'Текстовый идентификатор задачи в API (q12, a03, c1a2b3-004)';
+ALTER TABLE edu.semester ADD COLUMN IF NOT EXISTS registration_from date NULL;
+ALTER TABLE edu.semester ADD COLUMN IF NOT EXISTS registration_to   date NULL;
+ALTER TABLE edu.semester ADD COLUMN IF NOT EXISTS change_to         date NULL;
+COMMENT ON COLUMN edu.semester.registration_from IS 'Начало регистрации на предметы';
+COMMENT ON COLUMN edu.semester.registration_to IS 'Конец регистрации на предметы (включительно)';
+COMMENT ON COLUMN edu.semester.change_to IS 'Конец недели замены предмета (add/drop), включительно';
 COMMENT ON COLUMN edu.person.role_cache IS 'Кэш роли из токена Keycloak (student, teacher, admin)';
 
 ALTER TABLE gam.learner_profile ADD COLUMN IF NOT EXISTS first_try_count    integer NOT NULL DEFAULT 0;
