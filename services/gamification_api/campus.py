@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from . import catalog, courses, semesters
+from . import catalog, courses, programs, semesters
 from .auth import Principal, get_principal, me, require_roles
 
 USER_ID = r"^[\w.@-]{1,64}$"
@@ -91,7 +91,7 @@ async def catalog_rows(include_drafts: bool = False) -> list[dict]:
         r["enrolled"] = counts.get(r["id"], 0)
         owner = r.get("created_by") or ""
         r["teacher"] = r.get("teacher") or (people.get(owner, {}).get("name") if owner else "") or owner or "Questory"
-    return rows
+    return await programs.decorate(rows)
 
 
 # ---------- студент: запись на курсы ----------
@@ -124,7 +124,9 @@ async def enrollment(uid: str) -> dict:
         r["is_enrolled"] = r["id"] in mine
         if r["id"] in past:
             r["past_term"] = terms[r["id"]]
-    return {"limit": limit, "used": used, "left": limit - used, "enrolled": mine, "past": past,
+    plan = await programs.annotate_for_student(uid, rows, g)
+    budget = programs.term_budget(rows, limit) if plan["program"] else None
+    return {"limit": limit, "program": plan["program"], "term_no": plan["term_no"], "budget": budget, "used": used, "left": limit - used, "enrolled": mine, "past": past,
             "group": {"id": g["id"], "name": g["name"], "semester": sem_name} if g else None,
             "semester": semesters.out(sem) if sem else {"id": None, "name": "", "phase": semesters.phase(None)},
             "courses": rows}
@@ -189,6 +191,7 @@ async def enroll(body: EnrollIn, p: Principal = P) -> dict:
     _gate(state, "add")
     if not row["open"]:
         raise HTTPException(409, "Запись на этот курс закрыта")
+    programs.check_enroll(row, state)
     if state["used"] + row["credits"] > state["limit"]:
         raise HTTPException(409, f"Не хватает кредитов: осталось {state['left']}, курс стоит {row['credits']}")
     doc = await store.get_doc("enroll", uid) or {"id": uid, "courses": []}
@@ -209,6 +212,7 @@ async def drop(course: str, user: str | None = Query(None, pattern=USER_ID), p: 
     if course not in state["enrolled"]:
         return state
     _gate(state, "drop")
+    programs.check_drop(next(r for r in state["courses"] if r["id"] == course))
     d = await store.get_doc("enroll", uid) or {"id": uid, "courses": []}
     d["courses"] = [c for c in d["courses"] if c != course]
     d["terms"] = {k: v for k, v in (d.get("terms") or {}).items() if k != course}
@@ -256,6 +260,8 @@ class GroupIn(BaseModel):
     semester: str = Field("", max_length=40)
     credit_limit: int = Field(DEFAULT_LIMIT, ge=1, le=90)
     teachers: list[str] = Field(default_factory=list, max_length=20)
+    program: str | None = Field(None, max_length=64)
+    term_no: int | None = Field(None, ge=1, le=12)
 
 
 class GroupPatch(BaseModel):
@@ -263,6 +269,8 @@ class GroupPatch(BaseModel):
     semester: str | None = Field(None, max_length=40)
     credit_limit: int | None = Field(None, ge=1, le=90)
     teachers: list[str] | None = Field(None, max_length=20)
+    program: str | None = Field(None, max_length=64)     # "" — снять программу
+    term_no: int | None = Field(None, ge=0, le=12)       # 0 — снять номер семестра
 
 
 class MembersIn(BaseModel):
@@ -282,8 +290,10 @@ async def _people() -> list[dict]:
     return list(people.values())
 
 
-def _group_out(g: dict, people: dict[str, dict]) -> dict:
-    return g | {"member_rows": [{"id": m, "name": people.get(m, {}).get("name", m)} for m in g.get("members", [])],
+def _group_out(g: dict, people: dict[str, dict], progs: dict[str, dict] | None = None) -> dict:
+    pr = (progs or {}).get(g.get("program") or "")
+    return g | {"program_row": {"id": pr["id"], "code": pr.get("code"), "name": pr.get("name")} if pr else None,
+                "member_rows": [{"id": m, "name": people.get(m, {}).get("name", m)} for m in g.get("members", [])],
                 "teacher_rows": [{"id": t, "name": people.get(t, {}).get("name", t)} for t in g.get("teachers", [])]}
 
 
@@ -348,15 +358,28 @@ async def admin_users(role: str | None = Query(None, pattern="^(student|teacher|
 @admin.get("/groups")
 async def list_groups() -> list[dict]:
     people = {u["id"]: u for u in await _people()}
-    return [_group_out(g, people) for g in await _groups()]
+    progs = {p["id"]: p for p in await programs.programs()}
+    return [_group_out(g, people, progs) for g in await _groups()]
+
+
+async def _check_program(pid: str | None, term: int | None) -> None:
+    if not pid:
+        return
+    pr = next((p for p in await programs.programs() if p["id"] == pid), None)
+    if not pr:
+        raise HTTPException(422, "Образовательная программа не найдена")
+    if term and term > int(pr.get("terms") or 12):
+        raise HTTPException(422, f"В программе {pr.get('code')} всего {pr.get('terms')} семестров")
 
 
 @admin.post("/groups", status_code=201)
 async def create_group(body: GroupIn) -> dict:
     if any(g["name"].casefold() == body.name.strip().casefold() for g in await _groups()):
         raise HTTPException(409, "Группа с таким названием уже есть")
+    await _check_program(body.program, body.term_no)
     g = {"id": "g" + secrets.token_hex(3), "name": body.name.strip(), "semester": body.semester.strip(),
-         "credit_limit": body.credit_limit, "teachers": body.teachers, "members": [], "created_at": _now()}
+         "credit_limit": body.credit_limit, "teachers": body.teachers, "members": [], "created_at": _now(),
+         "program": body.program or None, "term_no": body.term_no}
     await _store().save_doc("groups", g)
     return g
 
@@ -366,6 +389,11 @@ async def update_group(gid: str, body: GroupPatch) -> dict:
     g = await _group_or_404(gid)
     for k, v in body.model_dump(exclude_none=True).items():
         g[k] = v.strip() if isinstance(v, str) else v
+    if body.program is not None:
+        g["program"] = body.program.strip() or None
+    if body.term_no is not None:
+        g["term_no"] = body.term_no or None
+    await _check_program(g.get("program"), g.get("term_no"))
     await _store().save_doc("groups", g)
     return g
 

@@ -285,7 +285,8 @@
   }
   function setCourse(id) { S.course = id; localStorage.setItem("nq.course", id); paintHead(); }
   const TITLES = { analytics: "Аналитика", cabinet: "Личный кабинет", leaderboard: "Рейтинг", group: "Студенты", admin: "Мои курсы",
-    enroll: "Семестр", learn: "Учебник", study: "Исследование", semesters: "Семестры", groups: "Группы", users: "Пользователи", catalog: "Каталог курсов" };
+    enroll: "Семестр", learn: "Учебник", study: "Исследование", semesters: "Семестры", groups: "Группы", users: "Пользователи", catalog: "Каталог курсов",
+    plan: "Учебный план", programs: "Образовательные программы" };
   function paintTitle(view) {
     S.view = view;
     document.body.dataset.view = view || "home";
@@ -1340,6 +1341,7 @@
             ${ro ? "" : `<div class="nq-ctopic-add"><button class="btn btn-ghost btn-sm" type="button" id="th-new">+ Глава без задач</button>
               <span class="nq-sub">Вводная или обзорная теория, задачи к ней можно добавить позже</span></div>`}
           </div>
+          ${ro ? "" : `<div class="card nq-cls-card" id="c-cls">${loading("классификацию")}</div>`}
         </div>
         <aside class="nq-stack">
           ${ro ? `<div class="card"><div class="card-h">Встроенный курс</div><p class="muted" style="line-height:1.5">${esc(c.description)}</p>
@@ -1364,6 +1366,7 @@
         </aside>
       </div>`;
     if (ro) return;
+    courseClassCard(cid, document.getElementById("c-cls"));
     const reload = (m, edit) => go(hashWith(`#/admin/${enc(cid)}`, { msg: m || "", edit: edit || "" }), true);
 
     document.getElementById("c-pub").onchange = async (e) => {
@@ -1973,7 +1976,8 @@
         <b>${t}</b><span class="nq-tl-date num">${d}</span><span class="nq-sub">${h}</span></li>`).join("")}</ol>`;
   }
   async function viewEnroll(params, rid) {
-    const filter = ["mine", "open"].includes(params.get("f")) ? params.get("f") : "all";
+    let filter = ["mine", "open", "all", "term"].includes(params.get("f")) ? params.get("f") : "";
+    const F = { q: params.get("q") || "", k: params.get("k") || "", cat: params.get("cat") || "", lvl: params.get("lvl") || "", sort: params.get("sort") || "plan" };
     $view.innerHTML = loading("семестр");
     let e, sm;
     const load = async () => {
@@ -2005,13 +2009,17 @@
       const past = sel && sm.items.find((x) => x.id === sel && !x.current);
       if (past) return paintPast(past);
       const sem = e.semester, ph = sem.phase;
-      const rows = e.courses.filter((c) => filter === "mine" ? c.is_enrolled : filter === "open" ? !c.is_enrolled && !c.past_term && c.open : true);
+      if (!filter || (filter === "term" && !e.program)) filter = e.program ? "term" : "all";
+      const base = e.courses.filter((c) => filter === "mine" ? c.is_enrolled : filter === "open" ? !c.is_enrolled && !c.past_term && c.open
+        : filter === "term" ? c.this_term || c.is_enrolled : true);
+      const reserved = e.budget ? e.budget.reserved : 0;
       const lockedNote = ph.code === "soon" ? "Регистрация ещё не открыта" : ph.code === "locked" || ph.code === "finished" ? "Набор зафиксирован" : "";
       $view.innerHTML = `${switcher(sm.current)}
         <section class="card nq-sem-card ${ph.code}"><div class="nq-sem-top"><div><div class="nq-eyebrow">${e.group ? `Группа ${esc(e.group.name)}` : "Без группы"}</div>
             <h2>${esc(sem.name || "Текущий семестр")}</h2></div>${phaseChip(ph)}</div>
           ${semTimeline(sem)}
           <div class="nq-sem-note${ph.code === "change" ? " warn" : ""}">${ICON.next}<span>${esc(ph.note)}</span></div></section>
+        ${programBanner(e, ph)}
         <div class="nq-enroll-head">
           <div class="card nq-enroll-meter">${creditMeter(e, true)}</div>
           <div class="card nq-enroll-mine"><div class="card-h">Мои предметы <span class="muted num" style="text-transform:none;letter-spacing:0">${e.enrolled.length} ${plural(e.enrolled.length, "курс", "курса", "курсов")}</span></div>
@@ -2020,37 +2028,65 @@
         </div>
         <div class="list-filters" style="padding:0;margin:4px 0 14px;border:0;background:none">
           <div class="filter-pills" role="group" aria-label="Какие курсы показать">
-            ${[["all", "Все курсы"], ["open", "Можно записаться"], ["mine", "Мои"]].map(([k, t]) => `<a class="filter-pill${k === filter ? " active" : ""}" href="#/enroll${k === "all" ? "" : "?f=" + k}" style="text-decoration:none">${t}</a>`).join("")}</div>
+            ${[...(e.program ? [["term", `Мой ${e.term_no || ""}-й семестр`]] : []), ["all", e.program ? "Весь каталог" : "Все курсы"], ["open", "Можно записаться"], ["mine", "Мои"]].map(([k, t]) =>
+              `<a class="filter-pill${k === filter ? " active" : ""}" href="#/enroll?f=${k}" style="text-decoration:none">${t}</a>`).join("")}</div>
         </div>
+        ${catalogFilters(F, base)}
         <div id="en-msg">${msg || ""}</div>
-        ${rows.length ? `<div class="nq-course-grid wide">${rows.map((c, i) => {
-          const can = ph.can_add && c.open && c.credits <= e.left;
-          return `<article class="card nq-course${c.is_enrolled ? " current" : ""}">
-            <div class="nq-course-cover ${coverClass(c, i)}"><div class="nq-course-ic" aria-hidden="true">${courseIcon(c)}</div>
+        <div id="en-grid"></div>`;
+      const paintGrid = () => {
+        const rows = applyFilters(F, base);
+        const any = F.q || F.k || F.cat || F.lvl;
+        document.getElementById("en-grid").innerHTML = rows.length ? `<div class="nq-course-grid wide">${rows.map((c, i) => {
+          const reqLock = c.kind === "required" && c.this_term;
+          const room = reqLock ? e.left : e.left - reserved;
+          const can = ph.can_add && c.open && c.credits <= room && !(c.blocked_by || []).length;
+          return `<article class="card nq-course${c.is_enrolled ? " current" : ""}${c.kind === "required" && c.this_term ? " req" : ""}">
+            <div class="nq-course-cover ${catCover(c, i)}"><div class="nq-course-ic" aria-hidden="true">${catIcon(c)}</div>
               <span class="chip">${c.credits} ${plural(c.credits, "кредит", "кредита", "кредитов")}</span>
               ${c.is_enrolled ? `<span class="nq-cover-tag">${ICON.check} Вы записаны</span>` : c.past_term ? `<span class="nq-cover-tag">Пройден · ${esc(c.past_term)}</span>` : ""}</div>
             <div class="nq-course-body">
+              <div class="nq-course-tags">${kindBadge(c)}${catChip(c.category)}${levelChip(c.level)}</div>
               <h3>${esc(c.title)}</h3>
               <div class="nq-sub">${esc(c.teacher || "Questory")} · ${c.tasks} ${plural(c.tasks, "задача", "задачи", "задач")} · записано ${c.enrolled}</div>
               <p class="nq-clamp muted">${esc(c.description || "")}</p>
+              ${skillTags(c.skills)}${prereqLine(c)}
               <div class="nq-course-foot">
-                ${c.is_enrolled ? `${ph.can_drop ? `<button class="btn btn-ghost btn-sm nq-foot-start" type="button" data-drop="${esc(c.id)}">${ph.code === "change" ? "Заменить" : "Отписаться"}</button>` : ""}
+                ${c.is_enrolled ? `${ph.can_drop && !reqLock ? `<button class="btn btn-ghost btn-sm nq-foot-start" type="button" data-drop="${esc(c.id)}">${ph.code === "change" ? "Заменить" : "Отписаться"}</button>` : reqLock ? '<span class="nq-sub nq-foot-start">Обязательный в этом семестре</span>' : ""}
                   <a class="btn btn-primary btn-sm nq-foot-end" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Учиться ${ICON.next}</a>`
                 : c.past_term ? `<a class="btn btn-secondary btn-sm nq-foot-end" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Задания</a>`
                 : !c.open ? '<span class="chip chip-gray">Запись на курс закрыта</span>'
                 : !ph.can_add ? `<span class="chip chip-gray">${lockedNote}</span>`
-                : `${can ? "" : `<span class="nq-sub nq-foot-start">Не хватает ${c.credits - e.left} ${plural(c.credits - e.left, "кредита", "кредитов", "кредитов")}</span>`}
+                : `${(c.blocked_by || []).length ? `<span class="nq-sub nq-foot-start">🔒 Сначала пререквизит</span>` : can ? "" : c.credits <= e.left ? `<span class="nq-sub nq-foot-start" title="Сначала обязательные предметы семестра">Место занято обязательными</span>` : `<span class="nq-sub nq-foot-start">Не хватает ${c.credits - e.left} ${plural(c.credits - e.left, "кредита", "кредитов", "кредитов")}</span>`}
                   <button class="btn btn-primary btn-sm nq-foot-end" type="button" data-enroll="${esc(c.id)}"${can ? "" : " disabled"}>${ICON.plus} Записаться</button>`}
               </div></div></article>`;
-        }).join("")}</div>` : emptyArt("Здесь пусто", filter === "mine" ? "Вы ещё не записались ни на один курс" : "Все доступные курсы уже выбраны")}`;
+        }).join("")}</div>` : emptyArt(any ? "Ничего не нашлось" : "Здесь пусто", any ? "Попробуйте убрать часть фильтров" : filter === "mine" ? "Вы ещё не записались ни на один курс" : filter === "term" ? "В плане этого семестра нет предметов. Посмотрите весь каталог" : "Все доступные курсы уже выбраны",
+          any ? '<button class="btn btn-secondary btn-sm" type="button" id="f-reset">Сбросить фильтры</button>' : "");
+        const rs = document.getElementById("f-reset");
+        if (rs) rs.onclick = () => { Object.assign(F, { q: "", k: "", cat: "", lvl: "" }); paint(); };
+        wire();
+      };
       const act = async (fn, okText) => {
         try { e = await fn(); S.profile = null; await loadProfile(true); paint(`<div class="toast success nq-pop" role="status" style="margin-bottom:12px">${okText}</div>`); }
         catch (err) { document.getElementById("en-msg").innerHTML = `<div class="toast error" role="alert" style="margin-bottom:12px">${esc(err.message)}</div>`; }
       };
+      function wire() {
       $view.querySelectorAll("[data-enroll]").forEach((b) => b.onclick = () => { b.disabled = true; act(() => api("/api/enrollment", { course: b.dataset.enroll, user_id: S.user }), "Вы записаны на курс"); });
       $view.querySelectorAll("[data-drop]").forEach((b) => b.onclick = () => { b.disabled = true; act(() => api(`/api/enrollment/${enc(b.dataset.drop)}?user=${enc(S.user)}`, { method: "DELETE" }),
         ph.code === "change" ? "Предмет освобождён: выберите вместо него другой до конца недели замены" : "Вы отписались от курса. Прогресс по задачам сохранён."); });
       $view.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => setCourse(a.dataset.go));
+      }
+      const fq = document.getElementById("f-q");
+      fq.oninput = () => { F.q = fq.value; paintGrid(); };
+      $view.querySelectorAll("[data-fk]").forEach((b) => b.onclick = () => { F.k = b.dataset.fk; paint(); });
+      $view.querySelectorAll("[data-fc]").forEach((b) => b.onclick = () => { F.cat = b.dataset.fc; paint(); });
+      document.getElementById("f-lvl").onchange = (ev) => { F.lvl = ev.target.value; paintGrid(); };
+      document.getElementById("f-sort").onchange = (ev) => { F.sort = ev.target.value; paintGrid(); };
+      const rq = document.getElementById("en-req");
+      if (rq) rq.onclick = () => { rq.disabled = true; act(async () => { const r = await api(`/api/enrollment/required?user=${enc(S.user)}`, { method: "POST", data: {} });
+        if (r.skipped.length) setTimeout(() => errToast(document.getElementById("en-msg"), r.skipped.map((x) => `${x.title}: ${x.reason}`).join(". ")), 0);
+        return r.enrollment; }, "Вы записаны на обязательные предметы семестра"); };
+      paintGrid();
     }
     await load();
   }
@@ -2127,6 +2163,7 @@
             <div class="nq-stack-bar"><span class="ok" style="width:${(c.enrolled / max) * 100}%"></span></div><div class="num muted nq-topic-n">${c.enrolled}</div></div>`).join("")}</div></div>
         <div class="card"><div class="card-h">Что можно сделать</div>
           <div class="nq-quick">
+            <a href="#/programs">Образовательные программы и согласование предметов</a>
             <a href="#/groups/new">Создать группу и задать лимит кредитов</a>
             <a href="#/users?role=student">Распределить студентов по группам</a>
             <a href="#/catalog">Открыть или закрыть запись на курсы</a>
@@ -2209,6 +2246,7 @@
       ${groups.length ? `<div class="nq-course-grid wide">${groups.map((g, i) => `<a class="card nq-group-card" href="#/groups/${esc(g.id)}">
         <div class="nq-group-top"><span class="nq-kpi-ico ${["", "warm", "green", "sky"][i % 4]}">${ICON.users}</span>
           <div><b>${esc(g.name)}</b><span class="nq-sub">${esc(g.semester || "семестр не указан")}</span></div></div>
+        ${g.program_row ? `<div class="nq-sub">🎓 ${esc(g.program_row.code)} · ${esc(g.program_row.name)}${g.term_no ? `, ${g.term_no} семестр` : ""}</div>` : ""}
         <div class="nq-avatars">${g.member_rows.slice(0, 6).map((m) => `<span class="nq-avatar sm" title="${esc(m.name)}">${esc(m.name.slice(0, 1).toUpperCase())}</span>`).join("")}${g.members.length > 6 ? `<span class="nq-avatar sm more">+${g.members.length - 6}</span>` : ""}</div>
         <dl class="nq-facts" style="margin:0"><dt>Студентов</dt><dd>${g.members.length}</dd><dt>Лимит на семестр</dt><dd>${g.credit_limit} кредитов</dd>
           <dt>Преподаватели</dt><dd>${g.teacher_rows.map((t) => esc(t.name)).join(", ") || "—"}</dd></dl></a>`).join("")}</div>`
@@ -2222,6 +2260,9 @@
         <label class="nq-field"><span>Семестр</span><input class="input" name="semester" maxlength="40" list="g-sems" value="${esc(g ? g.semester || "" : "")}" placeholder="Весна 2027"><datalist id="g-sems"></datalist>
           <span class="hint">Сроки регистрации задаются в разделе <a href="#/semesters">Семестры</a></span></label>
         <label class="nq-field"><span>Лимит кредитов на семестр</span><input class="input" name="credit_limit" type="number" min="1" max="90" value="${g ? g.credit_limit : 30}" required></label>
+        <label class="nq-field"><span>Образовательная программа</span><select class="select" name="program" data-cur="${esc(g && g.program || "")}"><option value="">Без программы</option></select>
+          <span class="hint">Определяет обязательные предметы и учебный план. <a href="#/programs">Программы</a></span></label>
+        <label class="nq-field"><span>Семестр обучения</span><input class="input" name="term_no" type="number" min="1" max="12" value="${g && g.term_no ? g.term_no : ""}" placeholder="например, 2"><span class="hint">Какой по счёту семестр сейчас у группы</span></label>
         ${teachers.length ? `<label class="nq-field"><span>Преподаватель группы</span><select class="select" name="teacher"><option value="">Не назначен</option>
           ${teachers.map((t) => `<option value="${esc(t.id)}"${g && (g.teachers || []).includes(t.id) ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>` : ""}
         <div class="nq-actions full"><button class="btn btn-primary" type="submit">${g ? "Сохранить" : "Создать группу"}</button>
@@ -2239,10 +2280,11 @@
   function wireGroupForm(g) {
     const f = document.getElementById("g-form");
     api("/api/campus/semesters").then((ls) => { const dl = document.getElementById("g-sems"); if (dl) dl.innerHTML = ls.map((x) => `<option value="${esc(x.name)}">`).join(""); }).catch(() => {});
+    api("/api/campus/programs").then((ps) => { const ps2 = f.program; if (ps2) ps2.insertAdjacentHTML("beforeend", ps.map((x) => `<option value="${esc(x.id)}"${x.id === ps2.dataset.cur ? " selected" : ""}>${esc(x.code)} · ${esc(x.name)}</option>`).join("")); }).catch(() => {});
     f.onsubmit = async (e) => {
       e.preventDefault();
       const data = { name: f.name.value, semester: f.semester.value, credit_limit: +f.credit_limit.value || 30,
-        teachers: f.teacher && f.teacher.value ? [f.teacher.value] : [] };
+        teachers: f.teacher && f.teacher.value ? [f.teacher.value] : [], program: f.program.value || (g ? "" : null), term_no: +f.term_no.value || (g ? 0 : null) };
       try {
         const r = g ? await api(`/api/campus/groups/${enc(g.id)}`, { method: "PUT", data }) : await api("/api/campus/groups", data);
         if (g) route(); else go(`#/groups/${r.id}`);
@@ -2338,8 +2380,10 @@
     try { rows = await api("/api/campus/courses"); } catch (e) { if (rid === S.renderId) errorBlock($view, "каталог", e, () => viewCatalog(params, rid)); return; }
     if (rid !== S.renderId) return;
     $view.innerHTML = `<div class="card card-table"><div class="list-filters spread"><span class="muted">Все курсы платформы. Курсы создают преподаватели, администратор управляет записью.</span></div>
-      <div class="nq-scroll"><table class="tbl"><thead><tr><th>Курс</th><th class="nq-hide-sm">Преподаватель</th><th class="right">Кредиты</th><th class="right nq-hide-sm">Задач</th><th class="right">Записано</th><th class="nq-hide-sm">Статус</th><th>Запись</th></tr></thead>
+      <div class="nq-scroll"><table class="tbl"><thead><tr><th>Курс</th><th class="nq-hide-sm">Направление</th><th class="nq-hide-sm">Программы</th><th class="nq-hide-sm">Преподаватель</th><th class="right">Кредиты</th><th class="right nq-hide-sm">Задач</th><th class="right">Записано</th><th class="nq-hide-sm">Статус</th><th>Запись</th></tr></thead>
       <tbody>${rows.map((c) => `<tr><td><span class="nq-title">${esc(c.title)}</span><div class="nq-sub">${esc((c.topics || []).slice(0, 3).join(", "))}</div></td>
+        <td class="nq-hide-sm">${catChip(c.category) || '<span class="muted2">—</span>'}<div style="margin-top:4px">${levelChip(c.level)}</div></td>
+        <td class="nq-hide-sm">${(c.programs || []).map((p) => `<span class="chip chip-gray" title="${esc(p.name)}: ${COMP_T[p.component]}, ${p.term} семестр">${esc(p.code)} · ${COMP[p.component]}</span>`).join(" ") || '<span class="muted2">—</span>'}</td>
         <td class="nq-hide-sm">${esc(c.teacher)}</td><td class="right num">${c.credits}</td><td class="right num nq-hide-sm">${c.tasks}</td><td class="right num">${c.enrolled}</td>
         <td class="nq-hide-sm">${statusChipCourse(c.status)}</td>
         <td><label class="nq-switch"><input type="checkbox" data-open="${esc(c.id)}"${c.open ? " checked" : ""}${c.status !== "published" ? " disabled" : ""}><span></span><b>${c.open ? "открыта" : "закрыта"}</b></label></td></tr>`).join("")}</tbody></table></div></div>`;
@@ -2502,6 +2546,8 @@
   const NI = {
     home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
     enroll: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M6 9.5V15c0 1.5 2.7 3 6 3s6-1.5 6-3V9.5"/><path d="M21 7.5V13"/>',
+    plan: '<rect x="3" y="4" width="7" height="16" rx="2"/><rect x="14" y="4" width="7" height="10" rx="2"/><path d="M14 18h7"/>',
+    programs: '<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="2"/>',
     tasks: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
     learn: '<path d="M3 5.5C5.5 4 8.5 4 12 6c3.5-2 6.5-2 9-.5V19c-2.5-1.5-5.5-1.5-9 .5-3.5-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/>',
     leaderboard: '<path d="M8 21V11M12 21V5M16 21v-7"/><path d="M4 21h16"/>',
@@ -2515,12 +2561,355 @@
     catalog: '<path d="M4 4h6v16H4zM10 4h4v16h-4z"/><path d="M14.5 5l4-1 2.5 15.5-4 1z"/>',
     semesters: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
   };
+
+  // ---------- классификация предметов: направления, уровни, программы, пререквизиты ----------
+  let CLS = null;
+  async function loadClassifier(force) { if (!CLS || force) CLS = await api("/api/classifier"); return CLS; }
+  const LV_N = { beginner: 1, intermediate: 2, advanced: 3 };
+  const LV_T = { beginner: "Начальный", intermediate: "Средний", advanced: "Продвинутый" };
+  const COMP = { ok: "ОК", vk: "ВК", kv: "КВ" };
+  const COMP_T = { ok: "Обязательный компонент", vk: "Вузовский компонент", kv: "Компонент по выбору" };
+  const CYC = { ood: "ООД", bd: "БД", pd: "ПД" };
+  const CYC_T = { ood: "Общеобразовательные", bd: "Базовые", pd: "Профилирующие" };
+  const DEG_T = { bachelor: "Бакалавриат", master: "Магистратура", doctor: "Докторантура" };
+  const PKIND = { required: ["Обязательный", "k-req"], elective: ["По выбору", "k-el"], outside: ["Свободный выбор", "k-out"], plan: ["План", "k-plan"] };
+  const STATE_CHIP = { proposed: ["На согласовании", "chip-amber"], approved: ["Утверждено", "chip-green"], rejected: ["Отклонено", "chip-red-soft"] };
+  const levelChip = (code) => code ? `<span class="nq-level l${LV_N[code]}" title="Уровень: ${LV_T[code]}"><i></i><i></i><i></i>${LV_T[code]}</span>` : "";
+  const catChip = (cat) => cat ? `<span class="nq-cat cc-${esc(cat.color || "violet")}"><span aria-hidden="true">${esc(cat.icon || "")}</span>${esc(cat.name)}</span>` : "";
+  const catCover = (c, i) => c.category ? "cc-" + c.category.color : coverClass(c, i);
+  const catIcon = (c) => c.category && c.category.icon ? `<span class="nq-emoji">${esc(c.category.icon)}</span>` : courseIcon(c);
+  // «Обязательный» и «По выбору» — только для предметов текущего семестра студента; остальные предметы программы
+  // помечаются нейтрально «План · N сем.», чтобы каталог не выглядел сплошь обязательным
+  const kindBadge = (c) => {
+    const pl = c.placement;
+    const k = pl && !c.this_term ? "plan" : c.kind;
+    if (!PKIND[k]) return "";
+    const tip = pl ? COMP_T[pl.component] + ", " + CYC_T[pl.cycle].toLowerCase() + " дисциплины, " + pl.term + "-й семестр плана"
+      : "Предмет не входит в вашу программу: можно взять как свободный выбор";
+    const txt = !pl ? PKIND[k][0] : k === "plan" ? `План · ${pl.term} сем. · ${COMP[pl.component]}` : `${PKIND[k][0]} · ${COMP[pl.component]}`;
+    return `<span class="nq-kind ${PKIND[k][1]}" title="${esc(tip)}">${txt}</span>`;
+  };
+  const skillTags = (sk, max) => (sk || []).length ? `<div class="nq-skills">${sk.slice(0, max || 4).map((s) => `<span>${esc(s.name)}</span>`).join("")}${sk.length > (max || 4) ? `<span class="more">+${sk.length - (max || 4)}</span>` : ""}</div>` : "";
+  function prereqLine(c) {
+    if (!(c.prereqs || []).length) return "";
+    return `<div class="nq-prereq"><span class="nq-pr-l">Пререквизиты</span>${c.prereqs.map((q) => {
+      const st = q.passed === undefined ? (q.strict ? "lock" : "") : q.passed ? "ok" : q.strict ? "lock" : "warn";
+      const tip = (q.strict ? "Строгий: без него не записаться" : "Рекомендуется пройти раньше") + (q.share != null ? ` · решено ${Math.round(q.share * 100)} %` : "");
+      return `<span class="nq-pr ${st}" title="${esc(tip)}">${st === "ok" ? ICON.check : st === "lock" ? "🔒" : st === "warn" ? "!" : "·"} ${esc(q.title)}</span>`;
+    }).join("")}</div>`;
+  }
+  const selHtml = (name, items, cur, empty) => `<select class="select" name="${name}">${empty != null ? `<option value="">${esc(empty)}</option>` : ""}${items.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(cur ?? "") ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  const errToast = (el, e) => { if (el) el.innerHTML = `<div class="toast error" role="alert" style="margin-top:10px">${esc(e.message || e)}</div>`; };
+  const okToast = (el, t) => { if (el) el.innerHTML = `<div class="toast success nq-pop" role="status" style="margin-top:10px">${esc(t)}</div>`; };
+
+  // фильтры каталога (студент: «Семестр»)
+  function catalogFilters(F, rows) {
+    const cats = [...new Map(rows.filter((r) => r.category).map((r) => [r.category.id, r.category])).values()];
+    const has = (k) => rows.some((r) => r.kind === k);
+    return `<div class="nq-filters" id="en-filters">
+      <label class="nq-search">${ICON.search}<input class="input" type="search" id="f-q" placeholder="Название, навык, преподаватель" value="${esc(F.q)}" aria-label="Поиск по каталогу"></label>
+      ${has("required") || has("elective") ? `<div class="filter-pills" role="group" aria-label="Тип предмета">${[["", "Все"], ["required", "Обязательные"], ["elective", "По выбору"], ["outside", "Свободный выбор"]]
+        .filter(([k]) => !k || has(k)).map(([k, t]) => `<button type="button" class="filter-pill${F.k === k ? " active" : ""}" data-fk="${k}">${t}</button>`).join("")}</div>` : ""}
+      <select class="select" id="f-lvl" aria-label="Уровень">${[["", "Любой уровень"], ...Object.entries(LV_T)].map(([k, t]) => `<option value="${k}"${F.lvl === k ? " selected" : ""}>${t}</option>`).join("")}</select>
+      <select class="select" id="f-sort" aria-label="Сортировка">${[["plan", "Сначала мой семестр"], ["title", "По названию"], ["credits", "Меньше кредитов"], ["popular", "Популярные"]].map(([k, t]) => `<option value="${k}"${F.sort === k ? " selected" : ""}>${t}</option>`).join("")}</select>
+      ${cats.length ? `<div class="nq-cat-row" role="group" aria-label="Направление"><button type="button" class="nq-cat-f${F.cat ? "" : " active"}" data-fc="">Все направления</button>${cats.map((c) => `<button type="button" class="nq-cat-f cc-${esc(c.color)}${F.cat === c.id ? " active" : ""}" data-fc="${esc(c.id)}"><span aria-hidden="true">${esc(c.icon)}</span>${esc(c.name)}</button>`).join("")}</div>` : ""}
+    </div>`;
+  }
+  function applyFilters(F, rows) {
+    const q = F.q.trim().toLowerCase();
+    let out = rows.filter((c) => (!F.k || c.kind === F.k) && (!F.cat || (c.category && c.category.id === F.cat)) && (!F.lvl || c.level === F.lvl)
+      && (!q || [c.title, c.description, c.teacher, ...(c.skills || []).map((s) => s.name), c.category && c.category.name].join(" ").toLowerCase().includes(q)));
+    const rank = (c) => (c.is_enrolled ? 0 : 10) + (c.this_term ? (c.kind === "required" ? 0 : 1) : c.kind === "required" ? 2 : c.kind === "elective" ? 3 : 4);
+    const by = { plan: (a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title, "ru"), title: (a, b) => a.title.localeCompare(b.title, "ru"),
+      credits: (a, b) => a.credits - b.credits || a.title.localeCompare(b.title, "ru"), popular: (a, b) => b.enrolled - a.enrolled };
+    return out.sort(by[F.sort] || by.plan);
+  }
+  function programBanner(e, ph) {
+    if (!e.program) return "";
+    const miss = e.courses.filter((c) => c.kind === "required" && c.this_term && !c.is_enrolled && !c.past_term);
+    const b = e.budget;
+    return `<section class="card nq-prog-banner"><div class="nq-prog-ic" aria-hidden="true">🎓</div>
+      <div class="nq-prog-txt"><div class="nq-eyebrow">${esc(DEG_T[e.program.degree] || "Программа")} · ${esc(e.program.code)}</div>
+        <b>${esc(e.program.name)}</b><span class="nq-sub">${e.term_no ? `${e.term_no}-й семестр обучения. ` : ""}Норма семестра ${b ? b.norm : 30} кредитов: сначала обязательные, остальное выбираете сами.</span>
+        ${b ? `<div class="nq-budget" aria-label="Кредиты семестра">
+          <span class="nq-budget-bar" aria-hidden="true"><i class="req" style="flex:${b.required}"></i><i class="el" style="flex:${Math.min(b.elective_used, b.elective_budget)}"></i><i class="free" style="flex:${b.elective_left}"></i></span>
+          <span class="nq-budget-l"><b class="req">Обязательные ${b.required} кр.</b> · ${b.required_count} ${plural(b.required_count, "предмет", "предмета", "предметов")}</span>
+          <span class="nq-budget-l"><b class="el">По выбору ${b.elective_used} из ${b.elective_budget} кр.</b>${b.elective_left ? ` · осталось выбрать ${b.elective_left}` : " · выбор сделан"}${b.elective_options ? ` · вариантов ${b.elective_options}` : ""}</span></div>` : ""}</div>
+      <div class="nq-prog-act">${miss.length && ph.can_add ? `<button class="btn btn-primary btn-sm" type="button" id="en-req">${ICON.plus} Обязательные · ${miss.length}</button>` : ""}
+        <a class="btn btn-secondary btn-sm" href="#/plan" style="text-decoration:none">Учебный план</a></div></section>`;
+  }
+
+  // ---------- студент: учебный план ----------
+  const PLAN_ST = { done: ["Пройден", "ok"], enrolled: ["Изучаю", "now"], past: ["Взят ранее", "past"], planned: ["Впереди", "todo"] };
+  function planTerms(terms, opts) {
+    return `<div class="nq-plan-grid">${terms.map((t) => `<section class="card nq-plan-term${t.current ? " current" : ""}${t.past ? " past" : ""}">
+      <div class="nq-plan-th"><b>${t.term ? `${t.term} семестр` : "Без семестра"}</b>${t.current ? '<span class="chip chip-blue">сейчас</span>' : t.past ? '<span class="chip chip-gray">прошёл</span>' : ""}
+        <span class="nq-sub num">${t.elective_needed != null ? `${t.credits} обяз. + ${opts.student && (t.current || t.past) ? `${t.elective_taken} из ` : ""}${t.elective_needed} по выбору = ${t.norm} кр.`
+          : `${t.credits} кр. обяз.${t.elective_credits ? ` + ${t.elective_credits} по выбору` : ""}`}</span></div>
+      <div class="nq-plan-items">${t.items.map((i) => {
+        const st = opts.student ? (t.past && i.status === "planned" ? (i.component === "kv" ? ["Не выбран", "todo"] : ["Не взят", "miss"]) : PLAN_ST[i.status]) : null;
+        return `<div class="nq-plan-item c-${esc(i.component)}${st ? " s-" + st[1] : ""}">
+          <span class="nq-plan-comp" title="${esc(COMP_T[i.component] || "")}">${COMP[i.component] || ""}</span>
+          <span class="nq-plan-body"><span class="nq-title">${esc(i.title)}</span>
+            <span class="nq-sub">${CYC[i.cycle] || ""} · ${i.credits} кр.${i.category ? " · " + esc(i.category.name) : ""}${opts.student && i.blocked_by && i.blocked_by.length && i.status === "planned" ? " · 🔒 " + esc(i.blocked_by.join(", ")) : ""}</span>
+            ${opts.student && i.status !== "planned" ? `<span class="nq-bar wide sm"><span style="width:${Math.round(i.share * 100)}%"></span></span>` : ""}</span>
+          ${st ? `<span class="nq-plan-st">${i.status === "done" ? ICON.check : ""}${st[0]}</span>` : ""}
+          ${opts.remove ? `<button class="btn btn-ghost btn-sm" type="button" data-unlink="${esc(i.id || i.course)}" title="Убрать из программы" aria-label="Убрать ${esc(i.title)} из программы">${ICON.x}</button>` : ""}
+        </div>`; }).join("")}</div></section>`).join("")}</div>`;
+  }
+  const planLegend = `<div class="nq-plan-legend"><span class="c-ok">ОК · обязательный</span><span class="c-vk">ВК · вузовский</span><span class="c-kv">КВ · по выбору</span>
+    <span class="muted">ООД / БД / ПД: общеобразовательные, базовые, профилирующие дисциплины</span></div>`;
+  async function viewPlan(params, rid) {
+    $view.innerHTML = loading("учебный план");
+    let p;
+    try { p = await api(`/api/study-plan?user=${enc(S.user)}`); } catch (e) { if (rid === S.renderId) errorBlock($view, "учебный план", e, () => viewPlan(params, rid)); return; }
+    if (rid !== S.renderId) return;
+    if (!p.program) {
+      $view.innerHTML = emptyArt("Учебного плана пока нет", "Он появится, когда администратор привяжет вашу группу к образовательной программе. А пока предметы можно выбирать в разделе «Семестр».",
+        '<a class="btn btn-primary btn-sm" href="#/enroll" style="text-decoration:none">Перейти к записи</a>');
+      return;
+    }
+    const T = p.totals, k = T.plan ? (T.done / T.plan) : 0;
+    const r = 34, cf = 2 * Math.PI * r;
+    $view.innerHTML = `<section class="card nq-hero nq-plan-hero">${HERO_ART}
+        <div class="nq-eyebrow">${esc(DEG_T[p.program.degree] || "")} · ${esc(p.program.code)}${p.group ? " · группа " + esc(p.group.name) : ""}</div>
+        <h2 class="nq-hero-t">${esc(p.program.name)}</h2>
+        <div class="nq-sub" style="max-width:560px">${esc(p.program.description || "")}</div>
+        <div class="nq-plan-stats">
+          <svg class="nq-ring big" viewBox="0 0 84 84" role="img" aria-label="Пройдено ${T.done} из ${T.plan} кредитов плана"><circle cx="42" cy="42" r="${r}" class="bg"/><circle cx="42" cy="42" r="${r}" class="fg" stroke-dasharray="${(cf * k).toFixed(1)} ${cf.toFixed(1)}"/><text x="42" y="47" text-anchor="middle">${Math.round(k * 100)}%</text></svg>
+          <dl><dt>Пройдено</dt><dd class="num">${T.done} кр.</dd><dt>Изучаю сейчас</dt><dd class="num">${T.in_work} кр.</dd>
+            <dt>Обязательных в плане</dt><dd class="num">${T.required} кр.</dd><dt>Норма программы</dt><dd class="num">${T.norm || "—"} кр.</dd></dl>
+          ${p.term_no ? `<div class="nq-plan-now"><span class="nq-big num">${p.term_no}</span><span>семестр<br>обучения</span></div>` : ""}
+        </div></section>
+      ${p.warnings.map((w) => `<div class="toast ${w.code === "debt" ? "error" : "warn"} nq-plan-warn" role="status">${esc(w.text)}
+        ${w.code === "missing_required" && p.semester.phase.can_add ? '<button class="btn btn-primary btn-sm" type="button" id="pl-req">Записаться на обязательные</button>' : ""}
+        ${w.code === "electives" && p.semester.phase.can_add ? '<a class="btn btn-primary btn-sm" href="#/enroll?f=term" style="text-decoration:none">Выбрать предметы</a>' : ""}</div>`).join("")}
+      <div id="pl-msg"></div>
+      <div class="nq-sec-h"><h2>Предметы по семестрам</h2><a class="btn btn-secondary btn-sm" href="#/enroll" style="text-decoration:none">Выбрать предметы</a></div>
+      ${planLegend}
+      ${planTerms(p.terms, { student: true })}
+      ${p.free.length ? `<div class="nq-sec-h"><h2>Свободный выбор</h2><span class="muted">вне программы</span></div>
+        <div class="nq-mine-list">${p.free.map((f) => `<span class="nq-mine-chip">${esc(f.title)}<b>${f.credits}</b></span>`).join("")}</div>` : ""}`;
+    const b = document.getElementById("pl-req");
+    if (b) b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r2 = await api(`/api/enrollment/required?user=${enc(S.user)}`, { method: "POST", data: {} });
+        S.profile = null; await loadProfile(true);
+        if (rid === S.renderId) { await viewPlan(params, rid); okToast(document.getElementById("pl-msg"), r2.added.length ? "Записали: " + r2.added.join(", ") : "Новых записей нет"); }
+        if (r2.skipped.length) errToast(document.getElementById("pl-msg"), r2.skipped.map((s) => `${s.title}: ${s.reason}`).join(". "));
+      } catch (e) { b.disabled = false; errToast(document.getElementById("pl-msg"), e); }
+    };
+  }
+
+  // ---------- преподаватель: классификация своего курса ----------
+  async function courseClassCard(cid, host) {
+    let k, d;
+    try { [k, d] = await Promise.all([loadClassifier(true), api(`/api/teacher/courses/${enc(cid)}/classification`)]); }
+    catch (e) { host.innerHTML = `<div class="card-h">Классификация</div><div class="nq-sub">${esc(e.message)}</div>`; return; }
+    let pre = d.prereqs.map((q) => ({ ...q }));
+    const skillSet = new Set(d.skills);
+    const progOpts = k.programs.map((p) => [p.id, `${p.code} · ${p.name}`]);
+    const paintPre = () => {
+      const opts = d.candidates.map((c) => [c.id, c.title]);
+      document.getElementById("cl-pre").innerHTML = pre.length ? pre.map((q, i) => `<div class="nq-pre-row">
+          ${selHtml("pre" + i, opts, q.course)}
+          <label class="nq-check"><input type="checkbox" data-strict="${i}"${q.strict ? " checked" : ""}> строгий</label>
+          <button class="btn btn-ghost btn-sm" type="button" data-prerm="${i}" aria-label="Убрать пререквизит">${ICON.x}</button></div>`).join("")
+        : '<div class="nq-sub">Пререквизитов нет: курс можно брать без подготовки.</div>';
+      host.querySelectorAll("#cl-pre select").forEach((s, i) => s.onchange = () => { pre[i].course = s.value; });
+      host.querySelectorAll("[data-strict]").forEach((c) => c.onchange = () => { pre[+c.dataset.strict].strict = c.checked; });
+      host.querySelectorAll("[data-prerm]").forEach((b) => b.onclick = () => { pre.splice(+b.dataset.prerm, 1); paintPre(); });
+    };
+    host.innerHTML = `<div class="card-h">Классификация</div>
+      <form class="nq-stack" id="cl-form">
+        <label class="nq-field"><span>Направление</span>${selHtml("category", k.categories.map((c) => [c.id, `${c.icon} ${c.name}`]), d.category, "Не выбрано")}</label>
+        <div class="nq-field"><span>Уровень</span><div class="nq-seg" role="radiogroup" aria-label="Уровень">${k.levels.map((l) => `<label title="${esc(l.hint)}"><input type="radio" name="level" value="${l.code}"${d.level === l.code ? " checked" : ""}><span>${levelChip(l.code)}</span></label>`).join("")}</div></div>
+        <div class="nq-field"><span>Навыки <small class="muted">что студент научится делать</small></span><div class="nq-skill-pick">${k.skills.map((s) => `<button type="button" class="nq-skill-t${skillSet.has(s.id) ? " on" : ""}" data-sk="${esc(s.id)}" aria-pressed="${skillSet.has(s.id)}">${esc(s.name)}</button>`).join("")}</div></div>
+        <div class="nq-field"><span>Пререквизиты <small class="muted">строгий: без него студент не запишется</small></span><div id="cl-pre"></div>
+          <button class="btn btn-ghost btn-sm" type="button" id="cl-pre-add" style="align-self:flex-start">${ICON.plus} Добавить пререквизит</button></div>
+        <div class="nq-actions"><button class="btn btn-secondary btn-sm" type="submit">Сохранить классификацию</button></div>
+        <div id="cl-msg"></div>
+      </form>
+      <div class="nq-divider"></div>
+      <div class="nq-field"><span>Образовательные программы</span>
+        ${d.programs.length ? `<div class="nq-stack" style="gap:8px">${d.programs.map((x) => `<div class="nq-link-row"><div><b>${esc(x.program_code || "")}</b> <span class="muted">${esc(x.program_name || "")}</span>
+            <div class="nq-sub">${COMP[x.component]} · ${CYC[x.cycle]} · ${x.term} семестр</div>${x.state === "rejected" && x.note ? `<div class="nq-note">💬 ${esc(x.note)}</div>` : ""}</div>
+            <span class="chip ${STATE_CHIP[x.state][1]}">${STATE_CHIP[x.state][0]}</span>
+            ${x.state !== "approved" || S.role === "admin" || (S.profile && S.profile.role === "admin") ? `<button class="btn btn-ghost btn-sm" type="button" data-wd="${esc(x.program)}" aria-label="Отозвать">${ICON.x}</button>` : ""}</div>`).join("")}</div>`
+          : '<div class="nq-sub">Курс пока не входит ни в одну программу. Предложите включение: администратор проверит и утвердит.</div>'}
+      </div>
+      ${progOpts.length ? `<form class="nq-form nq-propose" id="cl-prop">
+        <label class="nq-field full"><span>Программа</span>${selHtml("program", progOpts, "")}</label>
+        <label class="nq-field"><span>Компонент</span>${selHtml("component", k.components.map((c) => [c.code, `${c.short} · ${c.name}`]), "kv")}</label>
+        <label class="nq-field"><span>Цикл</span>${selHtml("cycle", k.cycles.map((c) => [c.code, `${c.short} · ${c.name}`]), "bd")}</label>
+        <label class="nq-field"><span>Семестр по плану</span><input class="input" type="number" name="term" min="1" max="12" value="1" required></label>
+        <div class="nq-actions full"><button class="btn btn-primary btn-sm" type="submit">Предложить включение</button></div>
+        <div id="cl-prop-msg" class="full"></div></form>` : '<div class="nq-sub">Образовательных программ ещё нет: их заводит администратор.</div>'}`;
+    paintPre();
+    host.querySelectorAll("[data-sk]").forEach((b) => b.onclick = () => {
+      const on = !skillSet.has(b.dataset.sk);
+      if (on) skillSet.add(b.dataset.sk); else skillSet.delete(b.dataset.sk);
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+    });
+    document.getElementById("cl-pre-add").onclick = () => {
+      const free = d.candidates.find((c) => !pre.some((q) => q.course === c.id));
+      if (free) { pre.push({ course: free.id, strict: false }); paintPre(); }
+    };
+    const f = document.getElementById("cl-form");
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const lv = f.querySelector("input[name=level]:checked");
+      try {
+        await api(`/api/teacher/courses/${enc(cid)}/classification`, { method: "PUT", data: { category: f.category.value || null, level: lv ? lv.value : null, skills: [...skillSet], prereqs: pre } });
+        okToast(document.getElementById("cl-msg"), "Классификация сохранена: студенты увидят её в каталоге");
+      } catch (err) { errToast(document.getElementById("cl-msg"), err); }
+    };
+    const pf = document.getElementById("cl-prop");
+    if (pf) pf.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api(`/api/teacher/courses/${enc(cid)}/programs`, { program: pf.program.value, component: pf.component.value, cycle: pf.cycle.value, term: +pf.term.value });
+        await courseClassCard(cid, host);
+        okToast(document.getElementById("cl-prop-msg") || document.getElementById("cl-msg"), "Предложение отправлено администратору");
+      } catch (err) { errToast(document.getElementById("cl-prop-msg"), err); }
+    };
+    host.querySelectorAll("[data-wd]").forEach((b) => b.onclick = async () => {
+      b.disabled = true;
+      try { await api(`/api/teacher/courses/${enc(cid)}/programs/${enc(b.dataset.wd)}`, { method: "DELETE" }); await courseClassCard(cid, host); }
+      catch (err) { b.disabled = false; errToast(document.getElementById("cl-msg"), err); }
+    });
+  }
+
+  // ---------- администратор: программы, согласование, направления и навыки ----------
+  async function viewPrograms(id, params, rid) {
+    if (id === "new") return programForm(null);
+    $view.innerHTML = loading("программы");
+    let list, q, k;
+    try { [list, q, k] = await Promise.all([api("/api/campus/programs"), api("/api/campus/program-courses"), loadClassifier(true)]); }
+    catch (e) { if (rid === S.renderId) errorBlock($view, "программы", e, () => viewPrograms(id, params, rid)); return; }
+    if (rid !== S.renderId) return;
+    if (id) return programDetail(decodeURIComponent(id), params, rid);
+    $view.innerHTML = `${q.length ? `<section class="card nq-queue"><div class="card-h">На согласовании <span class="chip chip-amber">${q.length}</span></div>
+        <div class="nq-sub" style="margin:-4px 0 10px">Преподаватели предлагают включить свои курсы в программы. Проверьте компонент, цикл и семестр.</div>
+        ${q.map((x) => `<div class="nq-q-row" data-q="${esc(x.program)}|${esc(x.course)}">
+          <div class="nq-q-main"><b>${esc(x.title)}</b> ${catChip(x.category)} ${levelChip(x.level)}
+            <div class="nq-sub">в программу <b>${esc(x.program_code)}</b> ${esc(x.program_name)} · предложил ${esc(x.proposed_by_name || "—")} · ${x.credits} кр.${x.status !== "published" ? " · курс ещё черновик" : ""}</div>
+            ${prereqLine(x)}</div>
+          <div class="nq-q-edit">${selHtml("component", Object.entries(COMP), x.component)}${selHtml("cycle", Object.entries(CYC), x.cycle)}
+            <label class="nq-term">сем. <input class="input" type="number" name="term" min="1" max="12" value="${x.term}"></label></div>
+          <div class="nq-q-act"><button class="btn btn-primary btn-sm" type="button" data-ok>${ICON.check} Утвердить</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-no>Отклонить</button></div>
+          <div class="nq-q-note" hidden><input class="input" name="note" maxlength="500" placeholder="Почему отклонено: преподаватель увидит комментарий"><button class="btn btn-danger btn-sm" type="button" data-no2>Отклонить</button></div>
+          <div class="nq-q-msg"></div></div>`).join("")}</section>` : ""}
+      <div class="nq-sec-h"><h2>Образовательные программы</h2><a class="btn btn-primary btn-sm" href="#/programs/new" style="text-decoration:none">${ICON.plus} Новая программа</a></div>
+      ${list.length ? `<div class="nq-course-grid wide">${list.map((p) => `<a class="card nq-prog-card" href="#/programs/${enc(p.id)}">
+          <div class="nq-prog-top"><span class="nq-prog-code num">${esc(p.code)}</span><span class="chip chip-gray">${esc(DEG_T[p.degree] || p.degree)}</span>${p.pending ? `<span class="chip chip-amber">${p.pending} на согл.</span>` : ""}</div>
+          <b class="nq-prog-name">${esc(p.name)}</b>
+          <div class="nq-credit-bar" role="progressbar" aria-label="Кредиты в плане" aria-valuemin="0" aria-valuemax="${p.total_credits}" aria-valuenow="${p.plan_credits}"><span style="width:${Math.min(100, p.plan_credits / Math.max(1, p.total_credits) * 100)}%"></span></div>
+          <dl class="nq-facts" style="margin:0"><dt>Предметов</dt><dd>${p.courses}</dd><dt>Кредитов в плане</dt><dd>${p.plan_credits} из ${p.total_credits}</dd>
+            <dt>Семестров</dt><dd>${p.terms}</dd><dt>Группы</dt><dd>${esc(p.groups.join(", ") || "—")}</dd></dl></a>`).join("")}</div>`
+        : emptyArt("Программ пока нет", "Создайте образовательную программу и привяжите к ней группы", '<a class="btn btn-primary btn-sm" href="#/programs/new" style="text-decoration:none">Создать программу</a>')}
+      <div class="nq-sec-h"><h2>Направления и навыки</h2></div>
+      <div class="nq-an-grid">
+        <section class="card"><div class="card-h">Направления <span class="muted" style="text-transform:none;letter-spacing:0">${k.categories.length}</span></div>
+          <div class="nq-cat-row">${k.categories.map((c) => `<span class="nq-cat-f cc-${esc(c.color)} static"><span aria-hidden="true">${esc(c.icon)}</span>${esc(c.name)}<button type="button" data-delcat="${esc(c.id)}" aria-label="Удалить направление ${esc(c.name)}">${ICON.x}</button></span>`).join("")}</div>
+          <form class="nq-inline-form" id="cat-form"><input class="input" name="icon" value="📘" maxlength="8" aria-label="Значок" style="width:64px;text-align:center">
+            <input class="input" name="name" required minlength="2" maxlength="60" placeholder="Новое направление">
+            ${selHtml("color", k.colors.map((c) => [c, { violet: "Фиолетовый", blue: "Синий", teal: "Бирюзовый", green: "Зелёный", amber: "Янтарный", orange: "Оранжевый", pink: "Розовый", red: "Красный" }[c] || c]), "violet")}
+            <button class="btn btn-secondary btn-sm" type="submit">${ICON.plus} Добавить</button></form><div id="cat-msg"></div></section>
+        <section class="card"><div class="card-h">Навыки <span class="muted" style="text-transform:none;letter-spacing:0">${k.skills.length}</span></div>
+          <div class="nq-skills big">${k.skills.map((s) => `<span>${esc(s.name)}<button type="button" data-delsk="${esc(s.id)}" aria-label="Удалить навык ${esc(s.name)}">${ICON.x}</button></span>`).join("")}</div>
+          <form class="nq-inline-form" id="sk-form"><input class="input" name="name" required minlength="2" maxlength="60" placeholder="Например: Docker"><button class="btn btn-secondary btn-sm" type="submit">${ICON.plus} Добавить</button></form><div id="sk-msg"></div></section>
+      </div>`;
+    const again = () => viewPrograms(id, params, rid);
+    $view.querySelectorAll(".nq-q-row").forEach((row) => {
+      const [pid, cid] = row.dataset.q.split("|");
+      const decide = async (state, note) => {
+        const v = (n) => row.querySelector(`[name=${n}]`).value;
+        try { await api(`/api/campus/program-courses/${enc(pid)}/${enc(cid)}`, { method: "PUT", data: { state, note: note || "", component: v("component"), cycle: v("cycle"), term: +v("term") } }); again(); }
+        catch (e) { errToast(row.querySelector(".nq-q-msg"), e); }
+      };
+      row.querySelector("[data-ok]").onclick = () => decide("approved");
+      row.querySelector("[data-no]").onclick = () => { row.querySelector(".nq-q-note").hidden = false; row.querySelector("[name=note]").focus(); };
+      row.querySelector("[data-no2]").onclick = () => decide("rejected", row.querySelector("[name=note]").value);
+    });
+    const cf = document.getElementById("cat-form");
+    cf.onsubmit = async (e) => { e.preventDefault(); try { await api("/api/campus/categories", { name: cf.name.value, icon: cf.icon.value || "📘", color: cf.color.value }); again(); } catch (err) { errToast(document.getElementById("cat-msg"), err); } };
+    const sf = document.getElementById("sk-form");
+    sf.onsubmit = async (e) => { e.preventDefault(); try { await api("/api/campus/skills", { name: sf.name.value }); again(); } catch (err) { errToast(document.getElementById("sk-msg"), err); } };
+    $view.querySelectorAll("[data-delcat]").forEach((b) => b.onclick = async () => { try { await api(`/api/campus/categories/${enc(b.dataset.delcat)}`, { method: "DELETE" }); again(); } catch (err) { errToast(document.getElementById("cat-msg"), err); } });
+    $view.querySelectorAll("[data-delsk]").forEach((b) => b.onclick = async () => { try { await api(`/api/campus/skills/${enc(b.dataset.delsk)}`, { method: "DELETE" }); again(); } catch (err) { errToast(document.getElementById("sk-msg"), err); } });
+  }
+  async function programDetail(pid, params, rid) {
+    let p;
+    try { p = await api(`/api/campus/programs/${enc(pid)}`); } catch (e) { if (rid === S.renderId) errorBlock($view, "программу", e, () => programDetail(pid, params, rid)); return; }
+    if (rid !== S.renderId) return;
+    if (params.get("edit")) return programForm(p);
+    const approved = p.items.filter((i) => i.state === "approved");
+    const terms = [];
+    for (let t = 1; t <= p.terms; t++) {
+      const items = approved.filter((i) => i.term === t).map((i) => ({ ...i, id: i.course })).sort((a, b) => "ok vk kv".indexOf(a.component) - "ok vk kv".indexOf(b.component) || a.title.localeCompare(b.title, "ru"));
+      const req = items.filter((i) => i.component !== "kv");
+      terms.push({ term: t, items, credits: req.reduce((s, i) => s + i.credits, 0), elective_credits: items.filter((i) => i.component === "kv").reduce((s, i) => s + i.credits, 0) });
+    }
+    const other = p.items.filter((i) => i.state !== "approved");
+    $view.innerHTML = `${backLink("#/programs", "К программам")}
+      <div class="nq-task-h"><h2>${esc(p.code)} · ${esc(p.name)}</h2><span class="chip chip-gray">${esc(DEG_T[p.degree] || "")}</span>
+        <a class="btn btn-secondary btn-sm" href="#/programs/${enc(p.id)}?edit=1" style="text-decoration:none;margin-left:auto">Изменить</a></div>
+      <div class="nq-sub" style="max-width:720px">${esc(p.description || "")}</div>
+      <div class="nq-kpis" style="margin-top:14px">
+        ${kpi("Предметов", n(p.courses), `${p.pending} на согласовании`, ICON.book, "")}
+        ${kpi("Кредитов в плане", `${p.plan_credits}`, `норма программы ${p.total_credits}`, ICON.enroll, "warm")}
+        ${kpi("Обязательных", `${p.required_credits}`, "ОК и ВК", ICON.check, "green")}
+        ${kpi("Группы", n(p.groups.length), esc(p.groups.join(", ") || "не привязаны"), ICON.users, "sky")}
+      </div>
+      <div class="nq-sec-h"><h2>Учебный план</h2><span class="muted">курс добавляет преподаватель на странице курса, а вы утверждаете</span></div>
+      ${planLegend}${(terms.some((t) => t.items.length) ? planTerms(terms.filter((t) => t.items.length), { remove: true }) : emptyArt("План пуст", "Преподаватели предлагают курсы на странице курса, а утверждённые появятся здесь"))}
+      ${other.length ? `<div class="nq-sec-h"><h2>Не утверждено</h2></div><div class="card card-table"><table class="tbl"><tbody>${other.map((i) => `<tr><td>${esc(i.title)}</td><td>${COMP[i.component]} · ${CYC[i.cycle]} · ${i.term} сем.</td>
+        <td><span class="chip ${STATE_CHIP[i.state][1]}">${STATE_CHIP[i.state][0]}</span></td><td class="muted">${esc(i.note || "")}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      <div id="pd-msg"></div>`;
+    $view.querySelectorAll("[data-unlink]").forEach((b) => b.onclick = async () => {
+      if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.classList.add("btn-danger"); b.title = "Нажмите ещё раз, чтобы убрать"; return; }
+      try { await api(`/api/campus/program-courses/${enc(p.id)}/${enc(b.dataset.unlink)}`, { method: "DELETE" }); programDetail(pid, params, rid); }
+      catch (e) { errToast(document.getElementById("pd-msg"), e); }
+    });
+  }
+  function programForm(p) {
+    const v = (key, d) => esc(p ? p[key] ?? d : d);
+    $view.innerHTML = `${backLink(p ? `#/programs/${enc(p.id)}` : "#/programs", p ? "К программе" : "К программам")}
+      <div class="card" style="margin-top:8px;max-width:820px"><div class="card-h">${p ? "Изменить программу" : "Новая образовательная программа"}</div>
+      <form class="nq-form" id="p-form">
+        <label class="nq-field"><span>Шифр</span><input class="input" name="code" required maxlength="20" value="${v("code", "")}" placeholder="6B06102"${p ? " readonly" : ""}><span class="hint">Как в реестре образовательных программ</span></label>
+        <label class="nq-field"><span>Уровень</span>${selHtml("degree", Object.entries(DEG_T), p ? p.degree : "bachelor")}</label>
+        <label class="nq-field full"><span>Название</span><input class="input" name="name" required maxlength="120" value="${v("name", "")}" placeholder="Информационные системы"></label>
+        <label class="nq-field full"><span>Описание</span><textarea class="textarea" name="description" rows="3" maxlength="1000">${v("description", "")}</textarea></label>
+        <label class="nq-field"><span>Кредитов за всё обучение</span><input class="input" type="number" name="total_credits" min="1" max="400" value="${v("total_credits", 240)}"><span class="hint">Бакалавриат 240, магистратура 120 (ECTS)</span></label>
+        <label class="nq-field"><span>Семестров</span><input class="input" type="number" name="terms" min="1" max="12" value="${v("terms", 8)}"></label>
+        <div class="nq-actions full"><button class="btn btn-primary" type="submit">${p ? "Сохранить" : "Создать программу"}</button>
+          ${p ? '<span class="spacer"></span><button class="btn btn-danger btn-sm" type="button" id="p-del">Удалить программу</button>' : ""}</div>
+        <div id="p-msg" class="full"></div></form></div>`;
+    const f = document.getElementById("p-form");
+    f.degree.onchange = () => { const d = { bachelor: [240, 8], master: [120, 4], doctor: [180, 6] }[f.degree.value]; if (d && !p) { f.total_credits.value = d[0]; f.terms.value = d[1]; } };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const data = { code: f.code.value.trim(), name: f.name.value.trim(), degree: f.degree.value, description: f.description.value, total_credits: +f.total_credits.value, terms: +f.terms.value };
+      try { const r = p ? await api(`/api/campus/programs/${enc(p.id)}`, { method: "PUT", data }) : await api("/api/campus/programs", data); go(`#/programs/${enc(r.id)}`); }
+      catch (err) { errToast(document.getElementById("p-msg"), err); }
+    };
+    const del = document.getElementById("p-del");
+    if (del) del.onclick = async () => {
+      if (del.dataset.sure !== "1") { del.dataset.sure = "1"; del.textContent = "Точно удалить? План программы пропадёт"; return; }
+      try { await api(`/api/campus/programs/${enc(p.id)}`, { method: "DELETE" }); go("#/programs"); } catch (err) { errToast(document.getElementById("p-msg"), err); }
+    };
+  }
+
   const NAVS = {
-    student: [["home", "Главная"], ["enroll", "Семестр"], ["learn", "Учебник"], ["tasks", "Задания"], ["leaderboard", "Рейтинг"],
+    student: [["home", "Главная"], ["enroll", "Семестр"], ["plan", "Учебный план"], ["learn", "Учебник"], ["tasks", "Задания"], ["leaderboard", "Рейтинг"],
       ["analytics", "Аналитика"], ["cabinet", "Личный кабинет"]],
     teacher: [["home", "Главная"], ["admin", "Мои курсы"], ["import", "Курс из силлабуса", "#/admin/import"],
       ["group", "Студенты"], ["analytics", "Аналитика", "#/analytics?scope=group"], ["cabinet", "Личный кабинет"]],
-    admin: [["home", "Обзор"], ["semesters", "Семестры"], ["groups", "Группы"], ["users", "Пользователи"], ["catalog", "Каталог курсов"],
+    admin: [["home", "Обзор"], ["semesters", "Семестры"], ["programs", "Программы"], ["groups", "Группы"], ["users", "Пользователи"], ["catalog", "Каталог курсов"],
       ["cabinet", "Личный кабинет"]],
   };
   const ROLE_CHIP = { student: "Кабинет студента", teacher: "Кабинет преподавателя", admin: "Администрирование" };
@@ -2536,9 +2925,9 @@
     document.getElementById("tabs").innerHTML = items.map(([k, t, h]) => `<a class="hr-tab" href="${href(k, h)}" data-tab="${k}">${t}</a>`).join("");
   }
   const VIEWS = {
-    student: ["home", "enroll", "learn", "tasks", "task", "leaderboard", "analytics", "cabinet", "study"],
+    student: ["home", "enroll", "plan", "learn", "tasks", "task", "leaderboard", "analytics", "cabinet", "study"],
     teacher: ["home", "admin", "group", "analytics", "cabinet", "task", "tasks"],
-    admin: ["home", "semesters", "groups", "users", "catalog", "cabinet"],
+    admin: ["home", "semesters", "programs", "groups", "users", "catalog", "cabinet"],
   };
 
   // ---------- маршрутизация ----------
@@ -2577,6 +2966,7 @@
     paintSideUser();
     if (role === "admin") {
       if (view === "semesters") return viewSemesters(id, rid);
+      if (view === "programs") return viewPrograms(id, params, rid);
       if (view === "groups") return viewGroups(id, params, rid);
       if (view === "users") return viewUsers(params, rid);
       if (view === "catalog") return viewCatalog(params, rid);
@@ -2598,6 +2988,7 @@
       return viewStudy(params, rid);
     }
     if (view === "enroll") return viewEnroll(params, rid);
+    if (view === "plan") return viewPlan(params, rid);
     if (view === "learn") return viewLearn(params, rid);
     if (view === "task" && id) return viewTask(id, rid, params);
     if (view === "leaderboard") return viewLeaderboard(params, rid);

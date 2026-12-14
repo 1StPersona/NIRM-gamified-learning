@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from gamification import adaptive, progression
 
-from . import arena, campus, catalog, courses, experiment, lessons, semesters
+from . import arena, campus, catalog, courses, experiment, lessons, programs, semesters
 from .auth import Principal, can_view, get_principal, me, public_config, require_service
 from .pgstore import PostgresStore  # noqa: F401 (реэкспорт для тестов)
 from .store import Change, MemoryStore, RedisStore, Store, UserState  # noqa: F401 (реэкспорт для тестов)
@@ -84,10 +84,23 @@ async def lifespan(app: FastAPI):
     if os.getenv("NIRM_SEED_SEMESTERS", "1") == "1":
         await seed_semesters(app.state.store)   # сроки регистрации стартовых семестров
     await seed_lessons(app.state.store)        # теория стартовых курсов, если её ещё нет
+    await programs.seed_classification(app.state.store)   # направления, программы, классификация стартовых курсов
     yield
 
 
 app = FastAPI(title="gamification-service", lifespan=lifespan)
+
+
+try:
+    from psycopg.errors import UniqueViolation
+
+    @app.exception_handler(UniqueViolation)
+    async def _duplicate(_request, _exc):
+        """Повтор уникального названия или кода (в том числе у ранее удалённой записи)."""
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": "Запись с таким названием или кодом уже есть"}, status_code=409)
+except ImportError:   # psycopg не установлен: работаем без PostgreSQL
+    pass
 app.state.store = make_store()
 app.state.clock = lambda: datetime.now(timezone.utc)
 app.state.rng = random.Random()
@@ -553,6 +566,9 @@ app.include_router(campus.student)
 app.include_router(campus.teacher)
 app.include_router(campus.admin)
 app.include_router(semesters.admin)
+app.include_router(programs.student)
+app.include_router(programs.teacher)
+app.include_router(programs.admin)
 app.include_router(lessons.public)
 app.include_router(lessons.admin)
 app.include_router(experiment.student)
