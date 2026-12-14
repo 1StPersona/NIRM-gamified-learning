@@ -1,0 +1,12 @@
+{
+  "model": "claude-haiku-5-5",
+  "profile": "cohort",
+  "cohort": "bench/results/cohort.csv",
+  "students": 45,
+  "reps": 6,
+  "attempts": 30,
+  "memory": 6,
+  "seed": 42,
+  "new_api_calls": 0,
+  "usage": {}
+}
