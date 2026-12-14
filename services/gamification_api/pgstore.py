@@ -30,6 +30,15 @@ APP = "questory"
 DDL_DIR = Path(__file__).resolve().parents[2] / "infrastructure" / "gamification-db" / "data-domain"
 DDL_FILES = ("edu.sql", "gam.sql", "edu-init-data.sql", "gam-init-data.sql")
 EXT_FILE = "app-ext.sql"
+# Классификация предметов: накатывается при каждом старте (идемпотентно), в том числе на рабочую базу
+CLASS_FILES = ("edu-classification.sql", "edu-classification-init-data.sql")
+LEVEL_ID = {"beginner": 1, "intermediate": 2, "advanced": 3}
+CYCLE_ID = {"ood": 1, "bd": 2, "pd": 3}
+COMP_ID = {"ok": 1, "vk": 2, "kv": 3}
+DEGREE_ID = {"bachelor": 1, "master": 2, "doctor": 3}
+PSTATE_ID = {"proposed": 1, "approved": 2, "rejected": 3}
+_rev = lambda d: {v: k for k, v in d.items()}   # noqa: E731
+LEVEL_CODE, CYCLE_CODE, COMP_CODE, DEGREE_CODE, PSTATE_CODE = map(_rev, (LEVEL_ID, CYCLE_ID, COMP_ID, DEGREE_ID, PSTATE_ID))
 
 CONDITION_ID = {"control": 1, "static": 2, "adaptive": 3}
 CONDITION_CODE = {v: k for k, v in CONDITION_ID.items()}
@@ -49,13 +58,8 @@ TASK_COLS = {"id", "kind", "title", "topic", "question", "code", "answer", "expl
              "options", "accept", "arena"}
 
 
-# Документы классификации предметов (programs.py). Пока таблицы edu для них не утверждены, в PostgreSQL
-# они читаются как пустые, а запись отклоняется: приложение работает как раньше, без классификации.
+# Документы классификации предметов (programs.py) → таблицы edu-classification.sql
 CLASSIFICATION_KINDS = frozenset({"programs", "categories", "skills", "course_meta", "program_courses"})
-
-
-class NotReadyError(RuntimeError):
-    """Возможность ещё не включена для этого хранилища."""
 
 
 def _audit(by: str = APP) -> dict:
@@ -129,6 +133,8 @@ class PostgresStore:
                     for sql in migrate_sql():
                         await c.execute(sql)
                 await c.execute((DDL_DIR / EXT_FILE).read_text(encoding="utf-8"))
+                for f in CLASS_FILES:
+                    await c.execute(_strip_tablespaces((DDL_DIR / f).read_text(encoding="utf-8")))
             finally:
                 await c.execute("SELECT pg_advisory_unlock(7942)")
         self._migrated = True
@@ -520,8 +526,9 @@ class PostgresStore:
     # ---------- документы платформы: люди, группы, запись, настройки курсов ----------
 
     async def list_docs(self, kind):
-        if kind in CLASSIFICATION_KINDS:   # таблицы классификации ещё не заведены: читаем как пустые
-            return []
+        if kind in CLASSIFICATION_KINDS:
+            async with self._conn() as cur:
+                return await self._cls_list(cur, kind)
         async with self._conn() as cur:
             if kind == "people":
                 await cur.execute("""SELECT login, full_name, email, role_cache, create_at, last_login_at FROM edu.person
@@ -544,7 +551,8 @@ class PostgresStore:
 
     async def get_doc(self, kind, doc_id):
         if kind in CLASSIFICATION_KINDS:
-            return None
+            async with self._conn() as cur:
+                return next((d for d in await self._cls_list(cur, kind, doc_id) if d["id"] == doc_id), None)
         async with self._conn() as cur:
             if kind == "people":
                 await cur.execute("""SELECT login, full_name, email, role_cache, create_at, last_login_at FROM edu.person
@@ -583,12 +591,14 @@ class PostgresStore:
                 "reg_from": iso(rf), "reg_to": iso(rt), "change_to": iso(ct)}
 
     async def _group_doc(self, cur, code) -> dict | None:
-        await cur.execute("""SELECT g.id, g.name_ru, g.credit_limit, g.create_at, s.name_ru FROM edu.study_group g
-                             LEFT JOIN edu.semester s ON s.id = g.semester_id WHERE g.code = %s AND g.is_active""", (code,))
+        await cur.execute("""SELECT g.id, g.name_ru, g.credit_limit, g.create_at, s.name_ru, sp.code, g.study_term_no
+                             FROM edu.study_group g LEFT JOIN edu.semester s ON s.id = g.semester_id
+                             LEFT JOIN edu.study_program sp ON sp.id = g.study_program_id AND sp.is_active
+                             WHERE g.code = %s AND g.is_active""", (code,))
         row = await cur.fetchone()
         if not row:
             return None
-        gid, name, limit, created, sem = row
+        gid, name, limit, created, sem, prog, term = row
         await cur.execute("""SELECT p.login FROM edu.study_group_teacher_rel r JOIN edu.person p ON p.id = r.person_id
                              WHERE r.study_group_id = %s AND r.is_active ORDER BY r.id""", (gid,))
         teachers = [x for (x,) in await cur.fetchall()]
@@ -596,7 +606,8 @@ class PostgresStore:
                              WHERE r.study_group_id = %s AND r.is_active ORDER BY r.update_at, r.id""", (gid,))
         members = [x for (x,) in await cur.fetchall()]
         return {"id": code, "name": name, "semester": "" if sem == DEFAULT_SEMESTER else (sem or ""),
-                "credit_limit": limit, "teachers": teachers, "members": members, "created_at": _iso(created)}
+                "credit_limit": limit, "teachers": teachers, "members": members, "created_at": _iso(created),
+                "program": prog, "term_no": term}
 
     async def _enroll_doc(self, cur, login) -> dict:
         await cur.execute("""SELECT c.code, e.update_at, s.name_ru FROM edu.course_enrollment e
@@ -614,7 +625,9 @@ class PostgresStore:
 
     async def save_doc(self, kind, doc):
         if kind in CLASSIFICATION_KINDS:
-            raise NotReadyError("Классификация предметов в PostgreSQL ещё не включена: таблицы ждут утверждения")
+            async with self._conn() as cur:
+                await self._cls_save(cur, kind, doc)
+            return
         async with self._conn() as cur:
             if kind == "people":
                 pid = await self._person(cur, doc["id"], doc.get("name"))
@@ -652,14 +665,18 @@ class PostgresStore:
     async def _save_group(self, cur, g: dict) -> None:
         sem = await self._semester(cur, g.get("semester") or "")
         await cur.execute(
-            """INSERT INTO edu.study_group (code, name_ru, name_kz, credit_limit, semester_id, create_at,
-                   create_by, update_by, create_app, update_app)
-               VALUES (%(c)s, %(n)s, %(n)s, %(l)s, %(s)s, COALESCE(%(at)s, now()), %(by)s, %(by)s, %(app)s, %(app)s)
+            """INSERT INTO edu.study_group (code, name_ru, name_kz, credit_limit, semester_id, study_program_id,
+                   study_term_no, create_at, create_by, update_by, create_app, update_app)
+               VALUES (%(c)s, %(n)s, %(n)s, %(l)s, %(s)s,
+                       (SELECT id FROM edu.study_program WHERE code = %(p)s AND is_active), %(t)s,
+                       COALESCE(%(at)s, now()), %(by)s, %(by)s, %(app)s, %(app)s)
                ON CONFLICT (code) DO UPDATE SET name_ru = EXCLUDED.name_ru, name_kz = EXCLUDED.name_kz,
-                   credit_limit = EXCLUDED.credit_limit, semester_id = EXCLUDED.semester_id, is_active = true,
-                   update_at = now()
+                   credit_limit = EXCLUDED.credit_limit, semester_id = EXCLUDED.semester_id,
+                   study_program_id = EXCLUDED.study_program_id, study_term_no = EXCLUDED.study_term_no,
+                   is_active = true, update_at = now()
                RETURNING id""",
             {"c": g["id"], "n": g["name"], "l": int(g.get("credit_limit") or 30), "s": sem,
+             "p": g.get("program"), "t": g.get("term_no"),
              "at": _ts(g.get("created_at")), "by": APP, "app": APP})
         gid = (await cur.fetchone())[0]
         for table, people in (("study_group_teacher_rel", g.get("teachers", [])),
@@ -710,6 +727,8 @@ class PostgresStore:
 
     async def delete_doc(self, kind, doc_id):
         if kind in CLASSIFICATION_KINDS:
+            async with self._conn() as cur:
+                await self._cls_delete(cur, kind, doc_id)
             return
         async with self._conn() as cur:
             if kind == "groups":
@@ -735,6 +754,171 @@ class PostgresStore:
         raise KeyError(f"Неизвестный вид документа: {kind}")
 
     # ---------- эксперимент ----------
+
+    # ---------- классификация предметов (edu-classification.sql) ----------
+
+    async def _cls_list(self, cur, kind, one: str | None = None) -> list[dict]:
+        if kind == "programs":
+            await cur.execute("""SELECT code, name_ru, degree_type_id, desc_ru, total_credits, term_count, create_at
+                                 FROM edu.study_program WHERE is_active AND (%s::text IS NULL OR code = %s)""", (one, one))
+            return [{"id": c, "code": c, "name": n, "degree": DEGREE_CODE.get(d, "bachelor"), "description": ds or "",
+                     "total_credits": tc, "terms": tt, "created_at": _iso(at)} for c, n, d, ds, tc, tt, at in await cur.fetchall()]
+        if kind == "categories":
+            await cur.execute("""SELECT code, name_ru, icon_code, color_code, sort_order FROM edu.course_category
+                                 WHERE is_active AND (%s::text IS NULL OR code = %s)""", (one, one))
+            return [{"id": c, "name": n, "icon": i, "color": col, "sort": so} for c, n, i, col, so in await cur.fetchall()]
+        if kind == "skills":
+            await cur.execute("SELECT code, name_ru FROM edu.skill WHERE is_active AND (%s::text IS NULL OR code = %s)",
+                              (one, one))
+            return [{"id": c, "name": n} for c, n in await cur.fetchall()]
+        if kind == "course_meta":
+            await cur.execute("""SELECT c.code, cc.code, c.course_level_type_id,
+                                   COALESCE((SELECT array_agg(s.code ORDER BY r.id) FROM edu.course_skill_rel r
+                                             JOIN edu.skill s ON s.id = r.skill_id AND s.is_active
+                                             WHERE r.course_id = c.id AND r.is_active), '{}'),
+                                   COALESCE((SELECT json_agg(json_build_object('course', p.code, 'strict', r.is_strict) ORDER BY r.id)
+                                             FROM edu.course_prerequisite_rel r JOIN edu.course p ON p.id = r.prerequisite_course_id
+                                             WHERE r.course_id = c.id AND r.is_active), '[]')
+                                 FROM edu.course c LEFT JOIN edu.course_category cc ON cc.id = c.course_category_id
+                                 WHERE c.is_active AND c.code IS NOT NULL AND (%s::text IS NULL OR c.code = %s)""", (one, one))
+            out = []
+            for code, cat, lvl, skills, pre in await cur.fetchall():
+                pre = json.loads(pre) if isinstance(pre, str) else pre
+                if cat or lvl or skills or pre:
+                    out.append({"id": code, "category": cat, "level": LEVEL_CODE.get(lvl), "skills": list(skills),
+                                "prereqs": pre})
+            return out
+        if kind == "program_courses":
+            pc = None
+            if one and ":" in one:
+                pc = one.split(":", 1)
+            await cur.execute("""SELECT sp.code, c.code, r.discipline_cycle_type_id, r.discipline_component_type_id,
+                                        r.term_no, r.program_course_state_id, r.review_note, pp.login, pd.login, r.update_at
+                                 FROM edu.study_program_course_rel r
+                                 JOIN edu.study_program sp ON sp.id = r.study_program_id AND sp.is_active
+                                 JOIN edu.course c ON c.id = r.course_id
+                                 JOIN edu.person pp ON pp.id = r.proposed_person_id
+                                 LEFT JOIN edu.person pd ON pd.id = r.decided_person_id
+                                 WHERE r.is_active AND (%s::text IS NULL OR (sp.code = %s AND c.code = %s))
+                                 ORDER BY r.id""", (pc and pc[0], pc and pc[0], pc and pc[1]))
+            return [{"id": f"{p}:{c}", "program": p, "course": c, "cycle": CYCLE_CODE.get(cy), "component": COMP_CODE.get(co),
+                     "term": t, "state": PSTATE_CODE.get(st), "note": note or "", "proposed_by": pb, "decided_by": db,
+                     "updated_at": _iso(u)} for p, c, cy, co, t, st, note, pb, db, u in await cur.fetchall()]
+        raise KeyError(f"Неизвестный вид документа: {kind}")
+
+    async def _cls_save(self, cur, kind, d: dict) -> None:
+        a = {"by": d.get("updated_by") or APP, "app": APP}
+        if kind == "programs":
+            await cur.execute(
+                """INSERT INTO edu.study_program (code, name_ru, name_kz, desc_ru, degree_type_id, total_credits, term_count,
+                       create_by, update_by, create_app, update_app)
+                   VALUES (%(c)s, %(n)s, %(n)s, NULLIF(%(ds)s, ''), %(dg)s, %(tc)s, %(tt)s, %(by)s, %(by)s, %(app)s, %(app)s)
+                   ON CONFLICT (code) DO UPDATE SET name_ru = EXCLUDED.name_ru, name_kz = EXCLUDED.name_kz,
+                       desc_ru = EXCLUDED.desc_ru, degree_type_id = EXCLUDED.degree_type_id,
+                       total_credits = EXCLUDED.total_credits, term_count = EXCLUDED.term_count, is_active = true,
+                       update_at = now(), update_by = EXCLUDED.update_by""",
+                a | {"c": d["id"], "n": d["name"], "ds": d.get("description") or "", "dg": DEGREE_ID.get(d.get("degree"), 1),
+                     "tc": int(d.get("total_credits") or 240), "tt": int(d.get("terms") or 8)})
+            return
+        if kind == "categories":
+            await cur.execute(
+                """INSERT INTO edu.course_category (code, name_ru, name_kz, icon_code, color_code, sort_order,
+                       create_by, update_by, create_app, update_app)
+                   VALUES (%(c)s, %(n)s, %(n)s, %(i)s, %(col)s, %(so)s, %(by)s, %(by)s, %(app)s, %(app)s)
+                   ON CONFLICT (code) DO UPDATE SET name_ru = EXCLUDED.name_ru, name_kz = EXCLUDED.name_kz,
+                       icon_code = EXCLUDED.icon_code, color_code = EXCLUDED.color_code, sort_order = EXCLUDED.sort_order,
+                       is_active = true, update_at = now()""",
+                a | {"c": d["id"], "n": d["name"], "i": d.get("icon") or "", "col": d.get("color") or "violet",
+                     "so": int(d.get("sort", 50))})
+            return
+        if kind == "skills":
+            await cur.execute(
+                """INSERT INTO edu.skill (code, name_ru, name_kz, create_by, update_by, create_app, update_app)
+                   VALUES (%(c)s, %(n)s, %(n)s, %(by)s, %(by)s, %(app)s, %(app)s)
+                   ON CONFLICT (code) DO UPDATE SET name_ru = EXCLUDED.name_ru, name_kz = EXCLUDED.name_kz,
+                       is_active = true, update_at = now()""", a | {"c": d["id"], "n": d["name"]})
+            return
+        if kind == "course_meta":
+            await cur.execute(
+                """UPDATE edu.course SET course_category_id = (SELECT id FROM edu.course_category WHERE code = %s AND is_active),
+                       course_level_type_id = %s, update_at = now() WHERE code = %s RETURNING id""",
+                (d.get("category"), LEVEL_ID.get(d.get("level") or ""), d["id"]))
+            row = await cur.fetchone()
+            if not row:
+                return   # курса ещё нет в edu.course
+            cid = row[0]
+            await cur.execute("SELECT id FROM edu.skill WHERE code = ANY(%s) AND is_active", (d.get("skills") or [],))
+            sk = [x for (x,) in await cur.fetchall()]
+            await cur.execute("""UPDATE edu.course_skill_rel SET is_active = false, update_at = now()
+                                 WHERE course_id = %s AND is_active AND NOT (skill_id = ANY(%s))""", (cid, sk))
+            for sid in sk:
+                await cur.execute(
+                    """INSERT INTO edu.course_skill_rel (course_id, skill_id, create_by, update_by, create_app, update_app)
+                       VALUES (%s, %s, %s, %s, %s, %s)
+                       ON CONFLICT (course_id, skill_id) DO UPDATE SET is_active = true, update_at = now()""",
+                    (cid, sid, a["by"], a["by"], APP, APP))
+            pre = {q["course"]: bool(q.get("strict")) for q in d.get("prereqs") or []}
+            await cur.execute("SELECT code, id FROM edu.course WHERE code = ANY(%s)", (list(pre),))
+            ids = dict(await cur.fetchall())
+            await cur.execute("""UPDATE edu.course_prerequisite_rel SET is_active = false, update_at = now()
+                                 WHERE course_id = %s AND is_active AND NOT (prerequisite_course_id = ANY(%s))""",
+                              (cid, list(ids.values())))
+            for code, pid in ids.items():
+                await cur.execute(
+                    """INSERT INTO edu.course_prerequisite_rel (course_id, prerequisite_course_id, is_strict,
+                           create_by, update_by, create_app, update_app) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                       ON CONFLICT (course_id, prerequisite_course_id) DO UPDATE SET is_strict = EXCLUDED.is_strict,
+                           is_active = true, update_at = now()""",
+                    (cid, pid, pre[code], a["by"], a["by"], APP, APP))
+            return
+        if kind == "program_courses":
+            proposed = await self._person(cur, d.get("proposed_by") or "system")
+            decided = await self._person(cur, d["decided_by"]) if d.get("decided_by") else None
+            await cur.execute(
+                """INSERT INTO edu.study_program_course_rel (study_program_id, course_id, discipline_cycle_type_id,
+                       discipline_component_type_id, program_course_state_id, term_no, review_note, proposed_person_id,
+                       decided_person_id, create_by, update_by, create_app, update_app)
+                   SELECT sp.id, c.id, %(cy)s, %(co)s, %(st)s, %(t)s, NULLIF(%(note)s, ''), %(pp)s, %(pd)s,
+                          %(by)s, %(by)s, %(app)s, %(app)s
+                   FROM edu.study_program sp, edu.course c WHERE sp.code = %(p)s AND c.code = %(c)s
+                   ON CONFLICT (study_program_id, course_id) DO UPDATE SET
+                       discipline_cycle_type_id = EXCLUDED.discipline_cycle_type_id,
+                       discipline_component_type_id = EXCLUDED.discipline_component_type_id,
+                       program_course_state_id = EXCLUDED.program_course_state_id, term_no = EXCLUDED.term_no,
+                       review_note = EXCLUDED.review_note, proposed_person_id = EXCLUDED.proposed_person_id,
+                       decided_person_id = EXCLUDED.decided_person_id, is_active = true, update_at = now(),
+                       update_by = EXCLUDED.update_by""",
+                a | {"p": d["program"], "c": d["course"], "cy": CYCLE_ID[d["cycle"]], "co": COMP_ID[d["component"]],
+                     "st": PSTATE_ID[d.get("state") or "proposed"], "t": int(d["term"]), "note": d.get("note") or "",
+                     "pp": proposed, "pd": decided})
+            return
+        raise KeyError(f"Неизвестный вид документа: {kind}")
+
+    async def _cls_delete(self, cur, kind, doc_id) -> None:
+        if kind == "program_courses":
+            p, _, c = doc_id.partition(":")
+            await cur.execute("""UPDATE edu.study_program_course_rel r SET is_active = false, update_at = now()
+                                 FROM edu.study_program sp, edu.course c
+                                 WHERE sp.id = r.study_program_id AND c.id = r.course_id AND sp.code = %s AND c.code = %s""",
+                              (p, c))
+            return
+        if kind == "programs":
+            await cur.execute("""UPDATE edu.study_program_course_rel r SET is_active = false, update_at = now()
+                                 FROM edu.study_program sp WHERE sp.id = r.study_program_id AND sp.code = %s""", (doc_id,))
+            await cur.execute("UPDATE edu.study_program SET is_active = false, update_at = now() WHERE code = %s", (doc_id,))
+            return
+        if kind == "categories":
+            await cur.execute("UPDATE edu.course_category SET is_active = false, update_at = now() WHERE code = %s", (doc_id,))
+            return
+        if kind == "skills":
+            await cur.execute("""UPDATE edu.course_skill_rel r SET is_active = false, update_at = now()
+                                 FROM edu.skill s WHERE s.id = r.skill_id AND s.code = %s""", (doc_id,))
+            await cur.execute("UPDATE edu.skill SET is_active = false, update_at = now() WHERE code = %s", (doc_id,))
+            return
+        if kind == "course_meta":
+            await self._cls_save(cur, kind, {"id": doc_id})
+            return
+        raise KeyError(f"Неизвестный вид документа: {kind}")
 
     async def exp_get(self, user_id) -> dict:
         async with self._conn() as cur:

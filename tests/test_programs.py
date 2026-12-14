@@ -97,12 +97,12 @@ def test_teacher_proposes_admin_approves(c, monkeypatch):
     assert r.status_code == 200 and r.json()["level"] == "intermediate"
     # без Keycloak действует как админ: включение утверждается сразу; очередь проверим через прямую запись
     asyncio.run(app.state.store.save_doc("program_courses", {
-        "id": "p-6b06101:cdemo3", "program": "p-6b06101", "course": "cdemo3", "cycle": "pd", "component": "kv",
+        "id": "6B06101:cdemo3", "program": "6B06101", "course": "cdemo3", "cycle": "pd", "component": "kv",
         "term": 3, "state": "proposed", "proposed_by": "teacher"}))
     q = c.get("/api/campus/program-courses").json()
     assert [x["course"] for x in q] == ["cdemo3"]
-    assert c.put("/api/campus/program-courses/p-6b06101/cdemo3", json={"state": "rejected"}).status_code == 422
-    d = c.put("/api/campus/program-courses/p-6b06101/cdemo3", json={"state": "approved", "term": 4}).json()
+    assert c.put("/api/campus/program-courses/6B06101/cdemo3", json={"state": "rejected"}).status_code == 422
+    d = c.put("/api/campus/program-courses/6B06101/cdemo3", json={"state": "approved", "term": 4}).json()
     assert d["state"] == "approved" and d["term"] == 4
     assert c.get("/api/campus/program-courses").json() == []
 
@@ -129,7 +129,7 @@ def test_admin_programs_and_groups(c):
     assert c.delete(f"/api/campus/programs/{pid}").status_code == 204
     lst = {x["code"]: x for x in c.get("/api/campus/programs").json()}
     assert lst["6B06102"]["courses"] == 8 and lst["6B06102"]["groups"] == ["ИС-21", "ИС-22"]
-    d = c.get("/api/campus/programs/p-6b06102").json()
+    d = c.get("/api/campus/programs/6B06102").json()
     assert d["items"][0]["term"] == 1
 
 

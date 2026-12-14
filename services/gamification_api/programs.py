@@ -514,10 +514,13 @@ async def program_detail(pid: str) -> dict:
 
 @admin.post("/programs", status_code=201)
 async def create_program(body: ProgramIn) -> dict:
-    if any(x.get("code", "").casefold() == body.code.casefold() for x in await programs()):
+    have = await programs()
+    if any(x.get("code", "").casefold() == body.code.casefold() for x in have):
         raise HTTPException(409, "Программа с таким шифром уже есть")
-    d = {"id": "p-" + re.sub(r"[^\w]+", "-", body.code.casefold()), **body.model_dump(), "created_at": _now()}
-    d["name"], d["code"] = body.name.strip(), body.code.strip()
+    if any(x.get("name", "").casefold() == body.name.strip().casefold() for x in have):
+        raise HTTPException(409, "Программа с таким названием уже есть")
+    code = body.code.strip().upper()
+    d = {"id": code, **body.model_dump(), "code": code, "name": body.name.strip(), "created_at": _now()}
     await _store().save_doc("programs", d)
     return d
 
@@ -527,9 +530,11 @@ async def update_program(pid: str, body: ProgramIn) -> dict:
     cur = await _store().get_doc("programs", pid)
     if not cur:
         raise HTTPException(404, "Образовательная программа не найдена")
-    if any(x["id"] != pid and x.get("code", "").casefold() == body.code.casefold() for x in await programs()):
-        raise HTTPException(409, "Программа с таким шифром уже есть")
-    d = cur | body.model_dump() | {"name": body.name.strip(), "code": body.code.strip()}
+    if body.code.strip().casefold() != cur.get("code", "").casefold():
+        raise HTTPException(409, "Шифр программы не меняется: создайте новую программу")
+    if any(x["id"] != pid and x.get("name", "").casefold() == body.name.strip().casefold() for x in await programs()):
+        raise HTTPException(409, "Программа с таким названием уже есть")
+    d = cur | body.model_dump() | {"name": body.name.strip(), "code": cur["code"]}
     await _store().save_doc("programs", d)
     return d
 
@@ -660,33 +665,25 @@ SEED_META = {
     "cdemo6": ("cat-web", "intermediate", ["HTTP", "REST API"], [("cdemo2", False)]),
 }
 SEED_PROGRAMS = [
-    {"id": "p-6b06102", "code": "6B06102", "name": "Информационные системы", "degree": "bachelor",
+    {"id": "6B06102", "code": "6B06102", "name": "Информационные системы", "degree": "bachelor",
      "description": "Проектирование, разработка и сопровождение информационных систем: программирование, "
                     "базы данных, системный анализ и веб.", "total_credits": 240, "terms": 8},
-    {"id": "p-6b06101", "code": "6B06101", "name": "Программная инженерия", "degree": "bachelor",
+    {"id": "6B06101", "code": "6B06101", "name": "Программная инженерия", "degree": "bachelor",
      "description": "Разработка программного обеспечения: алгоритмы, ООП, архитектура и качество кода.",
      "total_credits": 240, "terms": 8},
 ]
 # программа: [(курс, цикл, компонент, семестр)]
 SEED_PLAN = {
-    "p-6b06102": [("python", "bd", "ok", 1), ("arena", "bd", "vk", 1), ("cdemo4", "bd", "kv", 1),
+    "6B06102": [("python", "bd", "ok", 1), ("arena", "bd", "vk", 1), ("cdemo4", "bd", "kv", 1),
                   ("cdemo1", "bd", "ok", 2), ("cdemo2", "bd", "ok", 2), ("cdemo3", "pd", "kv", 2),
                   ("cdemo5", "pd", "vk", 3), ("cdemo6", "pd", "kv", 3)],
-    "p-6b06101": [("python", "bd", "ok", 1), ("arena", "bd", "kv", 1), ("cdemo5", "bd", "ok", 2),
+    "6B06101": [("python", "bd", "ok", 1), ("arena", "bd", "kv", 1), ("cdemo5", "bd", "ok", 2),
                   ("cdemo1", "bd", "ok", 2), ("cdemo2", "pd", "vk", 3), ("cdemo6", "pd", "kv", 3)],
 }
 
 
 async def seed_classification(store) -> None:
     """Направления, навыки, две программы и классификация стартовых курсов. Только если направлений ещё нет."""
-    from .pgstore import NotReadyError
-    try:
-        await _seed_classification(store)
-    except NotReadyError:
-        pass   # PostgreSQL без таблиц классификации: стартуем без неё
-
-
-async def _seed_classification(store) -> None:
     if await store.list_docs("categories"):
         return
     now = _now()
@@ -714,4 +711,4 @@ async def _seed_classification(store) -> None:
     for gid in ("g-is21", "g-is22"):
         g = await store.get_doc("groups", gid)
         if g and not g.get("program"):
-            await store.save_doc("groups", g | {"program": "p-6b06102", "term_no": 2})
+            await store.save_doc("groups", g | {"program": "6B06102", "term_no": 2})

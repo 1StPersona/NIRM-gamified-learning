@@ -2626,7 +2626,7 @@
       <div class="nq-plan-th"><b>${t.term ? `${t.term} семестр` : "Без семестра"}</b>${t.current ? '<span class="chip chip-blue">сейчас</span>' : t.past ? '<span class="chip chip-gray">прошёл</span>' : ""}
         <span class="nq-sub num">${t.credits} кр. обяз.${t.elective_credits ? ` + ${t.elective_credits} по выбору` : ""}</span></div>
       <div class="nq-plan-items">${t.items.map((i) => {
-        const st = opts.student ? (t.past && i.status === "planned" ? ["Не взят", "miss"] : PLAN_ST[i.status]) : null;
+        const st = opts.student ? (t.past && i.status === "planned" ? (i.component === "kv" ? ["Не выбран", "todo"] : ["Не взят", "miss"]) : PLAN_ST[i.status]) : null;
         return `<div class="nq-plan-item c-${esc(i.component)}${st ? " s-" + st[1] : ""}">
           <span class="nq-plan-comp" title="${esc(COMP_T[i.component] || "")}">${COMP[i.component] || ""}</span>
           <span class="nq-plan-body"><span class="nq-title">${esc(i.title)}</span>
@@ -2858,7 +2858,7 @@
     $view.innerHTML = `${backLink(p ? `#/programs/${enc(p.id)}` : "#/programs", p ? "К программе" : "К программам")}
       <div class="card" style="margin-top:8px;max-width:820px"><div class="card-h">${p ? "Изменить программу" : "Новая образовательная программа"}</div>
       <form class="nq-form" id="p-form">
-        <label class="nq-field"><span>Шифр</span><input class="input" name="code" required maxlength="20" value="${v("code", "")}" placeholder="6B06102"><span class="hint">Как в реестре образовательных программ</span></label>
+        <label class="nq-field"><span>Шифр</span><input class="input" name="code" required maxlength="20" value="${v("code", "")}" placeholder="6B06102"${p ? " readonly" : ""}><span class="hint">Как в реестре образовательных программ</span></label>
         <label class="nq-field"><span>Уровень</span>${selHtml("degree", Object.entries(DEG_T), p ? p.degree : "bachelor")}</label>
         <label class="nq-field full"><span>Название</span><input class="input" name="name" required maxlength="120" value="${v("name", "")}" placeholder="Информационные системы"></label>
         <label class="nq-field full"><span>Описание</span><textarea class="textarea" name="description" rows="3" maxlength="1000">${v("description", "")}</textarea></label>

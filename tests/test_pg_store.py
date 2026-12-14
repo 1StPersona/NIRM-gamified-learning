@@ -84,3 +84,42 @@ def test_experiment_data_in_exp_schema(c, monkeypatch):
     assert sql("SELECT count(*) FROM exp.test_answer WHERE is_correct")[0][0] == 10
     assert sql("SELECT is_consent_given, stratum FROM exp.participant") == [(True, 2)]
     assert sql("SELECT is_condition_fixed FROM gam.learner_profile") == [(True,)]
+
+
+def test_classification_lives_in_edu_tables(c):
+    """Классификация: справочники, программа, курс в программе, пререквизиты и навыки — в таблицах edu."""
+    from services.gamification_api import programs
+    asyncio.run(programs.seed_classification(app.state.store))
+    assert {r[0] for r in sql("SELECT code FROM edu.study_program")} == {"6B06101", "6B06102"}
+    assert sql("SELECT count(*) FROM edu.discipline_component_type")[0][0] == 3
+    # пререквизит и навыки встроенного курса
+    assert c.put("/api/teacher/courses/arena/classification",
+                 json={"category": "cat-programming", "level": "intermediate", "skills": ["sk-python"],
+                       "prereqs": [{"course": "python", "strict": True}]}).status_code == 200
+    assert sql("""SELECT p.code, r.is_strict FROM edu.course_prerequisite_rel r JOIN edu.course c ON c.id = r.course_id
+                  JOIN edu.course p ON p.id = r.prerequisite_course_id WHERE c.code = 'arena' AND r.is_active""") == [("python", True)]
+    k = c.get("/api/teacher/courses/arena/classification").json()
+    assert k["level"] == "intermediate" and k["skills"] == ["sk-python"] and k["prereqs"] == [{"course": "python", "strict": True}]
+    # программа, группа, включение курса и решение администратора
+    assert c.post("/api/campus/programs", json={"code": "7M06101", "name": "ПИ магистратура", "degree": "master",
+                                                "total_credits": 120, "terms": 4}).status_code == 201
+    g = c.post("/api/campus/groups", json={"name": "ПИ-11", "program": "7M06101", "term_no": 1}).json()
+    assert any(x["program"] == "7M06101" and x["term_no"] == 1 for x in c.get("/api/campus/groups").json())
+    asyncio.run(app.state.store.save_doc("program_courses", {
+        "program": "7M06101", "course": "python", "cycle": "pd", "component": "ok", "term": 1, "state": "proposed",
+        "proposed_by": "teacher"}))
+    q = c.get("/api/campus/program-courses").json()
+    assert [(x["program"], x["course"], x["proposed_by"]) for x in q] == [("7M06101", "python", "teacher")]
+    d = c.put("/api/campus/program-courses/7M06101/python", json={"state": "approved", "term": 2}).json()
+    assert d["state"] == "approved"
+    assert sql("""SELECT r.term_no, r.program_course_state_id, r.discipline_component_type_id FROM edu.study_program_course_rel r
+                  JOIN edu.study_program sp ON sp.id = r.study_program_id WHERE sp.code = '7M06101'""") == [(2, 2, 1)]
+    # студент группы видит обязательный предмет
+    c.post(f"/api/campus/groups/{g['id']}/members", json={"user_ids": ["pgst"]})
+    rows = {r["id"]: r for r in c.get("/api/enrollment?user=pgst").json()["courses"]}
+    assert rows["python"]["kind"] == "required" and rows["arena"]["blocked_by"]
+    # удалить программу с группой нельзя; после снятия — можно, связи гаснут
+    assert c.delete("/api/campus/programs/7M06101").status_code == 409
+    c.put(f"/api/campus/groups/{g['id']}", json={"program": ""})
+    assert c.delete("/api/campus/programs/7M06101").status_code == 204
+    assert sql("SELECT is_active FROM edu.study_program WHERE code = '7M06101'") == [(False,)]
