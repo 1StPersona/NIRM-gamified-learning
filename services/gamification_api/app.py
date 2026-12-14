@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from gamification import adaptive, progression
 
-from . import arena, campus, catalog, courses, experiment, semesters
+from . import arena, campus, catalog, courses, experiment, lessons, semesters
 from .auth import Principal, can_view, get_principal, me, public_config, require_service
 from .pgstore import PostgresStore  # noqa: F401 (реэкспорт для тестов)
 from .store import Change, MemoryStore, RedisStore, Store, UserState  # noqa: F401 (реэкспорт для тестов)
@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI):
     if hasattr(app.state.store, "migrate"):
         await app.state.store.migrate()   # схемы edu, gam, exp создаются при первом старте
     await courses.load_all(app.state.store)
-    from .seed import seed, seed_campus, seed_semesters
+    from .seed import seed, seed_campus, seed_lessons, seed_semesters
     demo = os.getenv("NIRM_DEMO") == "1"
     if demo:
         await seed(app.state.store)
@@ -83,6 +83,7 @@ async def lifespan(app: FastAPI):
     await seed_campus(app.state.store, with_students=demo)
     if os.getenv("NIRM_SEED_SEMESTERS", "1") == "1":
         await seed_semesters(app.state.store)   # сроки регистрации стартовых семестров
+    await seed_lessons(app.state.store)        # теория стартовых курсов, если её ещё нет
     yield
 
 
@@ -552,6 +553,8 @@ app.include_router(campus.student)
 app.include_router(campus.teacher)
 app.include_router(campus.admin)
 app.include_router(semesters.admin)
+app.include_router(lessons.public)
+app.include_router(lessons.admin)
 app.include_router(experiment.student)
 app.include_router(experiment.teacher)
 

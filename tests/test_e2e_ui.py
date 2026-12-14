@@ -116,7 +116,7 @@ def test_give_up_needs_inline_confirmation(browser, base_url):
 def test_phone_width_has_no_horizontal_scroll(browser, base_url, theme):
     routes = [("teacher", r) for r in ("#/home", "#/group", "#/admin", "#/admin/import", "#/admin/python", "#/admin/new",
                                        "#/analytics", "#/cabinet")]
-    routes += [("student", r) for r in ("#/home", "#/enroll", "#/tasks", "#/task/q48", "#/leaderboard", "#/cabinet",
+    routes += [("student", r) for r in ("#/home", "#/enroll", "#/learn", "#/tasks", "#/task/q48", "#/leaderboard", "#/cabinet",
                                         "#/analytics", "#/task/a05", "#/task/a08")]
     routes += [("admin", r) for r in ("#/home", "#/semesters", "#/semesters/new", "#/groups", "#/groups/new", "#/users", "#/catalog",
                                       "#/cabinet")]
@@ -396,4 +396,17 @@ def test_admin_sets_semester_dates_and_student_sees_stage(browser, base_url):
     row = page.locator("tr", has_text="Весна E2E")
     pw.expect(row).to_contain_text("Идёт регистрация")
     pw.expect(row).to_contain_text("17 янв")                            # неделя замены по умолчанию +7 дней
+    assert not errors
+
+
+def test_student_reads_theory_then_goes_to_topic_tasks(browser, base_url):
+    page, errors = open_page(browser, f"{base_url}/app/?user=e2e-reader#/task/q00")
+    page.locator(".nq-theory-link").click()
+    pw.expect(page.locator(".nq-lesson h2")).to_have_text("Выражения, типы и print")
+    pw.expect(page.locator(".nq-prose pre")).to_have_count(1)
+    pw.expect(page.locator(".nq-toc .nq-toc-n.read")).to_have_count(1)        # глава отмечена прочитанной
+    page.get_by_role("link", name="Дальше: Строки: индексы, срезы, методы →").click()
+    pw.expect(page.locator(".nq-lesson .nq-eyebrow")).to_contain_text("Строки")
+    page.get_by_role("link", name="Решать задачи темы · 7").click()
+    pw.expect(page.locator("#f-topic")).to_have_value("Строки")
     assert not errors

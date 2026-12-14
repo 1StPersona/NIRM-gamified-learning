@@ -131,6 +131,18 @@ async def seed_semesters(store: Store) -> None:
             await store.save_doc("semesters", dict(s))
 
 
+async def seed_lessons(store: Store) -> None:
+    """Теоретические главы стартовых курсов. Курс, где преподаватель уже завёл главы, не трогаем."""
+    from . import catalog as cat
+    from .lessons_content import DEMO
+
+    for c in await store.list_courses():
+        if c["id"] in DEMO and not c.get("lessons") and not c.get("lessons_seeded"):
+            c["lessons"], c["lessons_seeded"] = DEMO[c["id"]], True
+            await store.save_course(c)
+            cat.register_course(c)
+
+
 async def seed_campus(store: Store, with_students: bool = True) -> None:
     """Группы, преподаватель и каталог курсов для демонстрации. Повторно не создаётся."""
     from . import catalog as cat

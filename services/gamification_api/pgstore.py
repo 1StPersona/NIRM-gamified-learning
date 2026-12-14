@@ -44,7 +44,7 @@ STATE_CODE = {v: k for k, v in STATE.items()}
 DEFAULT_SEMESTER = "Текущий семестр"
 SEM_COLS = "code, name_ru, date_from, date_to, registration_from, registration_to, change_to"
 
-COURSE_COLS = {"id", "title", "description", "credits", "status", "source", "created_by", "tasks", "open"}
+COURSE_COLS = {"id", "title", "description", "credits", "status", "source", "created_by", "tasks", "open", "lessons"}
 TASK_COLS = {"id", "kind", "title", "topic", "question", "code", "answer", "explanation", "difficulty",
              "options", "accept", "arena"}
 
@@ -405,13 +405,18 @@ class PostgresStore:
                RETURNING id""", args)
         course_id = (await cur.fetchone())[0]
         topics: dict[str, int] = {}
-        names = list(dict.fromkeys([(t.get("topic") or "").strip() or "Общее" for t in c.get("tasks", [])]))
+        lessons = {x["topic"]: x for x in c.get("lessons", [])}
+        names = list(dict.fromkeys([(t.get("topic") or "").strip() or "Общее" for t in c.get("tasks", [])]
+                                   + list(lessons)))
         for i, name in enumerate(names):
+            les = lessons.get(name) or {}
             await cur.execute(
-                """INSERT INTO edu.course_topic (course_id, name_ru, sort_order, create_by, update_by, create_app, update_app)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s)
-                   ON CONFLICT (course_id, name_ru) DO UPDATE SET sort_order = EXCLUDED.sort_order, is_active = true
-                   RETURNING id""", (course_id, name[:255], i, APP, APP, APP, APP))
+                """INSERT INTO edu.course_topic (course_id, name_ru, sort_order, theory_title, theory_body,
+                       create_by, update_by, create_app, update_app)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (course_id, name_ru) DO UPDATE SET sort_order = EXCLUDED.sort_order, is_active = true,
+                       theory_title = EXCLUDED.theory_title, theory_body = EXCLUDED.theory_body
+                   RETURNING id""", (course_id, name[:255], i, les.get("title"), les.get("body"), APP, APP, APP, APP))
             topics[name] = (await cur.fetchone())[0]
         await cur.execute("""UPDATE edu.course_topic SET is_active = false WHERE course_id = %s AND NOT (name_ru = ANY(%s))""",
                           (course_id, names))
@@ -492,10 +497,15 @@ class PostgresStore:
                     if arena:
                         td["arena"] = arena
                     tasks.append(td | (textra or {}))
+                await cur.execute("""SELECT name_ru, theory_title, theory_body FROM edu.course_topic
+                                     WHERE course_id = %s AND is_active AND theory_body IS NOT NULL ORDER BY sort_order""", (cid,))
+                lessons = [{"topic": n, "title": t or n, "body": b} for n, t, b in await cur.fetchall()]
                 c = {"id": code, "title": name, "description": desc or "", "credits": credits,
                      "status": STATE_CODE.get(st, "draft"), "source": SOURCE_CODE.get(src, "manual"),
                      "created_by": "" if author == "system" else author, "tasks": tasks}
-                out.append(c | (extra or {}))
+                if lessons:
+                    c["lessons"] = lessons
+                out.append(c | {k: v for k, v in (extra or {}).items() if k != "lessons"})
         return out
 
     # ---------- документы платформы: люди, группы, запись, настройки курсов ----------

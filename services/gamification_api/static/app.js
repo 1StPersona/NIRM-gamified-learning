@@ -283,7 +283,7 @@
   }
   function setCourse(id) { S.course = id; localStorage.setItem("nq.course", id); paintHead(); }
   const TITLES = { analytics: "Аналитика", cabinet: "Личный кабинет", leaderboard: "Рейтинг", group: "Студенты", admin: "Мои курсы",
-    enroll: "Семестр", study: "Исследование", semesters: "Семестры", groups: "Группы", users: "Пользователи", catalog: "Каталог курсов" };
+    enroll: "Семестр", learn: "Учебник", study: "Исследование", semesters: "Семестры", groups: "Группы", users: "Пользователи", catalog: "Каталог курсов" };
   function paintTitle(view) {
     S.view = view;
     document.body.dataset.view = view || "home";
@@ -347,6 +347,81 @@
   };
 
   // ---------- вкладка «Задания» ----------
+  // ---------- теория: простая разметка глав ----------
+  function md(src) {
+    const blocks = [];
+    let t = String(src || "").replace(/\r/g, "").replace(/```[^\n]*\n([\s\S]*?)```/g, (_, c) => { blocks.push(c.replace(/\n$/, "")); return `\u0000${blocks.length - 1}\u0000`; });
+    const inline = (x) => esc(x).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\*([^*\s][^*]*)\*/g, "<i>$1</i>");
+    return t.split(/\n{2,}/).map((para) => {
+      const p = para.trim();
+      if (!p) return "";
+      const m = p.match(/^\u0000(\d+)\u0000$/);
+      if (m) return `<pre class="nq-code"><code>${highlight(blocks[+m[1]])}</code></pre>`;
+      const parts = p.split(/\n/);
+      if (/^## /.test(parts[0])) return `<h3>${inline(parts[0].slice(3))}</h3>` + (parts.length > 1 ? md(parts.slice(1).join("\n")) : "");
+      if (parts.every((l) => /^- /.test(l))) return `<ul>${parts.map((l) => `<li>${inline(l.slice(2))}</li>`).join("")}</ul>`;
+      if (parts.every((l) => /^\d+[.)] /.test(l))) return `<ol>${parts.map((l) => `<li>${inline(l.replace(/^\d+[.)] /, ""))}</li>`).join("")}</ol>`;
+      if (/\u0000\d+\u0000/.test(p)) return p.split(/\n/).map((l) => { const k = l.match(/^\u0000(\d+)\u0000$/); return k ? `<pre class="nq-code"><code>${highlight(blocks[+k[1]])}</code></pre>` : l.trim() ? `<p>${inline(l)}</p>` : ""; }).join("");
+      return `<p>${parts.map(inline).join("<br>")}</p>`;
+    }).join("");
+  }
+  const LESSONS = {};
+  async function loadLessons(cid, fresh) {
+    if (!LESSONS[cid] || fresh) LESSONS[cid] = await api(`/api/courses/${enc(cid)}/lessons`);
+    return LESSONS[cid];
+  }
+  const readKey = (cid) => `nq.read.${S.user}.${cid}`;
+  const readSet = (cid) => new Set(JSON.parse(localStorage.getItem(readKey(cid)) || "[]"));
+  function markRead(cid, topic) { const r = readSet(cid); r.add(topic); localStorage.setItem(readKey(cid), JSON.stringify([...r])); }
+
+  async function viewLearn(params, rid) {
+    $view.innerHTML = loading("учебник");
+    const courses = await loadCourses().catch(() => []);
+    if (rid !== S.renderId) return;
+    const cid = params.get("c") && courses.some((c) => c.id === params.get("c")) ? params.get("c") : S.course;
+    if (cid !== S.course) setCourse(cid);
+    let L;
+    try { L = await loadLessons(cid); } catch (e) { if (rid === S.renderId) errorBlock($view, "учебник", e, () => viewLearn(params, rid)); return; }
+    if (rid !== S.renderId) return;
+    const chs = L.chapters;
+    const want = params.get("t");
+    const cur = chs.find((x) => x.topic === want) || chs.find((x) => x.has_theory && !readSet(cid).has(x.topic)) || chs.find((x) => x.has_theory) || chs[0];
+    if (cur && cur.has_theory) markRead(cid, cur.topic);
+    const read = readSet(cid);
+    const i = chs.indexOf(cur);
+    const nextT = chs.slice(i + 1).find((x) => x.has_theory);
+    const prevT = chs.slice(0, Math.max(0, i)).reverse().find((x) => x.has_theory);
+    const href = (x) => `#/learn?c=${enc(cid)}&t=${enc(x.topic)}`;
+    const pickCourse = courses.length > 1 ? `<div class="nq-course-pick"><label for="l-course" class="muted">Курс</label>
+        <select class="select" id="l-course">${courses.map((c) => `<option value="${esc(c.id)}"${c.id === cid ? " selected" : ""}>${esc(c.title)}</option>`).join("")}</select></div>` : "";
+    const done = chs.filter((x) => x.has_theory && read.has(x.topic)).length;
+    $view.innerHTML = `${pickCourse}
+      <div class="nq-learn">
+        <nav class="card nq-toc" aria-label="Оглавление">
+          <div class="card-h">Оглавление <span class="muted num" style="text-transform:none;letter-spacing:0">${done} из ${L.with_theory}</span></div>
+          <div class="nq-bar" style="margin:0 0 10px"><span style="width:${L.with_theory ? (done / L.with_theory) * 100 : 0}%"></span></div>
+          <ol>${chs.map((x) => `<li><a href="${href(x)}" class="${x === cur ? "active" : ""}${x.has_theory ? "" : " empty"}"${x === cur ? ' aria-current="page"' : ""}>
+            <span class="nq-toc-n${x.has_theory && read.has(x.topic) ? " read" : ""}">${x.has_theory && read.has(x.topic) ? "✓" : x.n}</span>
+            <span><b>${esc(x.title)}</b><span class="nq-sub">${x.has_theory ? `${x.minutes} мин чтения` : "теории пока нет"} · ${x.tasks.length} ${plural(x.tasks.length, "задача", "задачи", "задач")}</span></span></a></li>`).join("")}</ol>
+        </nav>
+        ${cur ? `<article class="card nq-lesson">
+          <div class="nq-eyebrow">Глава ${cur.n} · ${esc(cur.topic)}</div>
+          <h2>${esc(cur.title)}</h2>
+          ${cur.has_theory ? `<div class="nq-sub" style="margin-bottom:14px">${cur.minutes} мин чтения</div><div class="nq-prose">${md(cur.body)}</div>`
+            : `<div class="nq-sub" style="margin:12px 0">Преподаватель ещё не добавил теорию к этой теме. Можно сразу перейти к задачам.</div>`}
+          <div class="nq-lesson-foot">
+            ${cur.tasks.length ? `<a class="btn btn-primary" href="#/tasks?topic=${enc(cur.topic)}" data-go="${esc(cid)}" style="text-decoration:none">${ICON.next} Решать задачи темы · ${cur.tasks.length}</a>` : ""}
+            <span style="flex:1"></span>
+            ${prevT ? `<a class="btn btn-ghost btn-sm" href="${href(prevT)}" style="text-decoration:none">← ${esc(prevT.title)}</a>` : ""}
+            ${nextT ? `<a class="btn btn-secondary btn-sm" href="${href(nextT)}" style="text-decoration:none">Дальше: ${esc(nextT.title)} →</a>` : ""}
+          </div></article>` : emptyArt("Глав пока нет", "В этом курсе ещё нет теории")}
+      </div>`;
+    const sel = document.getElementById("l-course");
+    if (sel) sel.onchange = () => { setCourse(sel.value); go(`#/learn?c=${enc(sel.value)}`); };
+    $view.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => setCourse(a.dataset.go));
+    window.scrollTo(0, 0);
+  }
+
   async function viewTasks(params, rid) {
     const st = params.get("status") || "all", topic = params.get("topic") || "", q = params.get("q") || "";
     const page = Math.max(1, +params.get("page") || 1);
@@ -467,7 +542,7 @@
       <div class="nq-task-h"><span class="mono muted">${t.id}</span><h2>${esc(t.title)}</h2><span id="t-status">${statusChip(t.status)}</span></div>
       <div class="nq-task" style="margin-top:12px">
         <div class="card">
-          <div class="card-h"><span>${t.kind === "output" ? esc(t.question) : KIND[t.kind]}</span><span class="chip chip-gray" style="text-transform:none;letter-spacing:0">${esc(t.topic)}</span></div>
+          <div class="card-h"><span>${t.kind === "output" ? esc(t.question) : KIND[t.kind]}</span><span class="row" style="gap:8px"><span id="t-theory"></span><span class="chip chip-gray" style="text-transform:none;letter-spacing:0">${esc(t.topic)}</span></span></div>
           ${t.kind !== "output" ? `<p class="nq-question">${esc(t.question)}</p>` : ""}
           ${t.code ? `<pre class="nq-code" aria-label="Код программы"><code>${highlight(t.code)}</code></pre>` : ""}
           <form id="answer-form" autocomplete="off">
@@ -501,6 +576,11 @@
         </aside>
       </div>`;
 
+    loadLessons(t.course).then((L) => {
+      const ch = L.chapters.find((x) => x.topic === t.topic && x.has_theory);
+      const box = document.getElementById("t-theory");
+      if (ch && box && rid === S.renderId) box.innerHTML = `<a class="chip chip-blue nq-theory-link" href="#/learn?c=${enc(t.course)}&t=${enc(t.topic)}" title="${esc(ch.title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${NI.learn}</svg>Теория</a>`;
+    }).catch(() => {});
     const $out = document.getElementById("t-out");
     const $form = document.getElementById("answer-form");
     // для выбора варианта поле ответа: отмеченная радиокнопка
@@ -1205,6 +1285,7 @@
       [d.some((x) => x <= -0.5) && d.some((x) => x >= 0.5), "Есть и лёгкие, и сложные задачи"],
       [new Set(ts.map((t) => t.kind)).size >= 2, "Разные типы задач"],
       [ts.filter((t) => (t.explanation || "").trim()).length >= Math.ceil(ts.length / 2) && ts.length > 0, "Пояснения хотя бы у половины задач"],
+      [ts.length > 0 && [...new Set(ts.map((t) => t.topic || "Общее"))].every((tp) => (c.lessons || []).some((x) => x.topic === tp)), "Теория у каждой темы"],
     ];
     const ok = checks.filter((x) => x[0]).length;
     return `<div class="card"><div class="card-h">Готовность курса · ${ok} из ${checks.length}</div>
@@ -1224,6 +1305,13 @@
     const ro = !!c.readonly;
     const editId = params.get("edit");
     const msg = params.get("msg");
+    const lessons = Object.fromEntries((c.lessons || []).map((x) => [x.topic, x]));
+    const byTopic = c.tasks.reduce((g, t) => ((g[t.topic || "Общее"] = g[t.topic || "Общее"] || []).push(t), g), {});
+    const groups = [...new Set([...Object.keys(byTopic), ...Object.keys(lessons), ...(c.topics || [])])].map((tp) => [tp, byTopic[tp] || []]);
+    const mins = (b) => Math.max(1, Math.round((b.match(/[\p{L}\p{N}_]+/gu) || []).length / 150));
+    const theoryBtn = (tp) => lessons[tp]
+      ? `<button class="chip chip-green nq-theory-btn" type="button" data-theory="${esc(tp)}"${ro ? " disabled" : ""} title="Открыть главу">${ICON.check} Теория · ${mins(lessons[tp].body)} мин</button>`
+      : ro ? "" : `<button class="chip chip-gray nq-theory-btn" type="button" data-theory="${esc(tp)}">+ Теория</button>`;
     $view.innerHTML = `${backLink("#/admin", "К курсам")}
       <div class="nq-task-h"><h2>${esc(c.title)}</h2>${statusChipCourse(c.status)}
         ${c.source === "syllabus" ? `<span class="chip chip-blue" title="${esc(c.syllabus_name || "")}">Из силлабуса</span>` : ""}</div>
@@ -1234,8 +1322,10 @@
             <div class="list-filters spread"><span class="card-h" style="border:0;margin:0;padding:0">Задачи · ${c.tasks.length}</span>
               ${ro ? "" : `<button class="btn btn-primary btn-sm" type="button" id="t-add">Добавить задачу</button>`}</div>
             <div id="t-editor-new"></div>
-            ${c.tasks.length ? Object.entries(c.tasks.reduce((g, t) => ((g[t.topic || "Общее"] = g[t.topic || "Общее"] || []).push(t), g), {})).map(([topic, ts]) => `
-              <div class="nq-ctopic"><div class="nq-ctopic-h"><b>${esc(topic)}</b><span class="muted num">${ts.length} ${plural(ts.length, "задача", "задачи", "задач")}</span></div>
+            ${groups.length ? groups.map(([topic, ts]) => `
+              <div class="nq-ctopic"><div class="nq-ctopic-h"><b>${esc(topic)}</b><span class="muted num">${ts.length} ${plural(ts.length, "задача", "задачи", "задач")}</span>
+                ${theoryBtn(topic)}</div>
+                <div data-theory-ed="${esc(topic)}" hidden></div>
               ${ts.map((t) => `<div class="nq-ctask" data-tid="${esc(t.id)}">
                 <span class="nq-ctask-ic ${t.kind}" title="${esc(KIND_SHORT[t.kind] || t.kind)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${(KIND_INFO[t.kind] || KIND_INFO.output)[2]}</svg></span>
                 <span class="nq-ctask-body"><span class="nq-title">${esc(t.title)}</span>
@@ -1245,6 +1335,8 @@
                   <button class="btn btn-ghost btn-sm" type="button" data-del="${esc(t.id)}" aria-label="Удалить ${esc(t.title)}">Удалить</button></span>`}
               </div><div data-editor="${esc(t.id)}" hidden></div>`).join("")}</div>`).join("")
               : emptyBlock("В курсе пока нет задач", ro ? "" : "Добавьте задачи вручную или создайте курс из силлабуса")}
+            ${ro ? "" : `<div class="nq-ctopic-add"><button class="btn btn-ghost btn-sm" type="button" id="th-new">+ Глава без задач</button>
+              <span class="nq-sub">Вводная или обзорная теория, задачи к ней можно добавить позже</span></div>`}
           </div>
         </div>
         <aside class="nq-stack">
@@ -1319,6 +1411,56 @@
       host.scrollIntoView({ block: "nearest" });
     };
     document.getElementById("t-add").onclick = () => openEditor(document.getElementById("t-editor-new"), null);
+    // ---- теоретическая глава темы: редактор с предпросмотром и черновиком от ИИ ----
+    const openTheory = (host, topic, isNew) => {
+      const les = lessons[topic] || { title: topic || "", body: "" };
+      host.hidden = false;
+      host.innerHTML = `<form class="nq-th wx-panel" data-th-form>
+        ${isNew ? '<label class="nq-field"><span>Тема главы</span><input class="input" name="topic" maxlength="80" required placeholder="Например: Введение"></label>' : ""}
+        <label class="nq-field"><span>Заголовок главы</span><input class="input" name="title" maxlength="120" required value="${esc(les.title)}"></label>
+        <div class="nq-th-cols">
+          <label class="nq-field"><span>Текст <span class="muted2">· ## подзаголовок, - список, \`код\`, **жирный**, блок кода в \`\`\`</span></span>
+            <textarea class="textarea" name="body" rows="16" maxlength="20000" placeholder="Что студенту нужно знать перед задачами этой темы">${esc(les.body)}</textarea></label>
+          <div class="nq-field"><span>Так увидит студент</span><div class="card nq-prose nq-th-prev" data-th-prev></div></div>
+        </div>
+        <div data-th-msg></div>
+        <div class="nq-actions"><button class="btn btn-primary btn-sm" type="submit">Сохранить главу</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-th-ai>✨ Черновик от ИИ</button>
+          ${lessons[topic] ? '<button class="btn btn-ghost btn-sm" type="button" data-th-del>Удалить главу</button>' : ""}
+          <button class="btn btn-ghost btn-sm" type="button" data-th-cancel>Отмена</button></div></form>`;
+      const f = host.querySelector("[data-th-form]");
+      const msgBox = f.querySelector("[data-th-msg]");
+      const prev = () => { f.querySelector("[data-th-prev]").innerHTML = f.body.value.trim() ? md(f.body.value) : '<span class="nq-sub">Пока пусто</span>'; };
+      f.body.oninput = prev; prev();
+      const tp = () => (isNew ? f.topic.value.trim() : topic);
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        if (!tp() || !f.title.value.trim() || !f.body.value.trim()) { msgBox.innerHTML = '<div class="toast error" role="alert">Заполните тему, заголовок и текст</div>'; return; }
+        try { await api(`/api/admin/courses/${enc(cid)}/lessons/${enc(tp())}`, { method: "PUT", data: { title: f.title.value, body: f.body.value } }); delete LESSONS[cid]; reload("Глава сохранена", ""); }
+        catch (err) { msgBox.innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
+      };
+      f.querySelector("[data-th-ai]").onclick = async (e) => {
+        if (!tp()) { msgBox.innerHTML = '<div class="toast error" role="alert">Сначала укажите тему</div>'; return; }
+        if (f.body.value.trim() && e.currentTarget.dataset.sure !== "1") { e.currentTarget.dataset.sure = "1"; e.currentTarget.textContent = "Заменить текст черновиком?"; return; }
+        const b = e.currentTarget; b.disabled = true; b.textContent = "ИИ пишет главу…";
+        try { const d = await api(`/api/admin/courses/${enc(cid)}/lessons/${enc(tp())}/draft`, { method: "POST" }); f.title.value = d.title; f.body.value = d.body; prev();
+          msgBox.innerHTML = '<div class="toast success" role="status">Черновик готов: прочитайте, поправьте и сохраните</div>'; }
+        catch (err) { msgBox.innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
+        b.disabled = false; b.dataset.sure = ""; b.textContent = "✨ Черновик от ИИ";
+      };
+      const del = f.querySelector("[data-th-del]");
+      if (del) del.onclick = async () => {
+        if (del.dataset.sure !== "1") { del.dataset.sure = "1"; del.textContent = "Точно удалить главу?"; return; }
+        try { await api(`/api/admin/courses/${enc(cid)}/lessons/${enc(topic)}`, { method: "DELETE" }); delete LESSONS[cid]; reload("Глава удалена", ""); }
+        catch (err) { msgBox.innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
+      };
+      f.querySelector("[data-th-cancel]").onclick = () => { host.innerHTML = ""; host.hidden = true; };
+      (isNew ? f.topic : f.title).focus();
+    };
+    $view.querySelectorAll("[data-theory]").forEach((b) => b.onclick = () =>
+      openTheory($view.querySelector(`[data-theory-ed="${CSS.escape(b.dataset.theory)}"]`), b.dataset.theory, false));
+    const thNew = document.getElementById("th-new");
+    if (thNew) thNew.onclick = () => { const h = document.getElementById("t-editor-new"); openTheory(h, "", true); h.scrollIntoView({ block: "nearest" }); };
     if (editId === "new") openEditor(document.getElementById("t-editor-new"), null);
     $view.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => {
       openEditor($view.querySelector(`[data-editor="${CSS.escape(b.dataset.edit)}"]`), c.tasks.find((t) => t.id === b.dataset.edit));
@@ -2360,6 +2502,7 @@
     home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
     enroll: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M6 9.5V15c0 1.5 2.7 3 6 3s6-1.5 6-3V9.5"/><path d="M21 7.5V13"/>',
     tasks: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+    learn: '<path d="M3 5.5C5.5 4 8.5 4 12 6c3.5-2 6.5-2 9-.5V19c-2.5-1.5-5.5-1.5-9 .5-3.5-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/>',
     leaderboard: '<path d="M8 21V11M12 21V5M16 21v-7"/><path d="M4 21h16"/>',
     analytics: '<path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 15l3-4 3 2 5-6"/>',
     cabinet: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
@@ -2372,7 +2515,7 @@
     semesters: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
   };
   const NAVS = {
-    student: [["home", "Главная"], ["enroll", "Семестр"], ["tasks", "Задания"], ["leaderboard", "Рейтинг"],
+    student: [["home", "Главная"], ["enroll", "Семестр"], ["learn", "Учебник"], ["tasks", "Задания"], ["leaderboard", "Рейтинг"],
       ["analytics", "Аналитика"], ["cabinet", "Личный кабинет"]],
     teacher: [["home", "Главная"], ["admin", "Мои курсы"], ["import", "Курс из силлабуса", "#/admin/import"],
       ["group", "Студенты"], ["analytics", "Аналитика", "#/analytics?scope=group"], ["cabinet", "Личный кабинет"]],
@@ -2392,7 +2535,7 @@
     document.getElementById("tabs").innerHTML = items.map(([k, t, h]) => `<a class="hr-tab" href="${href(k, h)}" data-tab="${k}">${t}</a>`).join("");
   }
   const VIEWS = {
-    student: ["home", "enroll", "tasks", "task", "leaderboard", "analytics", "cabinet", "study"],
+    student: ["home", "enroll", "learn", "tasks", "task", "leaderboard", "analytics", "cabinet", "study"],
     teacher: ["home", "admin", "group", "analytics", "cabinet", "task", "tasks"],
     admin: ["home", "semesters", "groups", "users", "catalog", "cabinet"],
   };
@@ -2454,6 +2597,7 @@
       return viewStudy(params, rid);
     }
     if (view === "enroll") return viewEnroll(params, rid);
+    if (view === "learn") return viewLearn(params, rid);
     if (view === "task" && id) return viewTask(id, rid, params);
     if (view === "leaderboard") return viewLeaderboard(params, rid);
     if (view === "cabinet") return viewCabinet(params, rid);

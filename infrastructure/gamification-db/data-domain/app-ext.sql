@@ -12,6 +12,7 @@
 --   · study_group.semester_id — у группы есть семестр (в интерфейсе админа), в edu.sql связи не было.
 --   · semester.registration_from/_to, change_to — окно регистрации на предметы и неделя замены
 --     (add/drop) после него; NULL = сроки не заданы, запись открыта.
+--   · course_topic.theory_title/theory_body — теоретическая глава темы (читается перед задачами темы).
 --   · person.role_cache — роль из токена Keycloak для списка пользователей у администратора
 --     (мастер ролей остаётся в AD, здесь только кэш, как ФИО и почта).
 --   · learner_profile.first_try_count, is_condition_fixed — счётчик для значка «Снайпер» и
@@ -35,6 +36,10 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 COMMENT ON COLUMN edu.course.code IS 'Текстовый идентификатор курса в API (python, arena, c1a2b3)';
 COMMENT ON COLUMN edu.task.task_code IS 'Текстовый идентификатор задачи в API (q12, a03, c1a2b3-004)';
+ALTER TABLE edu.course_topic ADD COLUMN IF NOT EXISTS theory_title varchar(255) NULL;
+ALTER TABLE edu.course_topic ADD COLUMN IF NOT EXISTS theory_body  text NULL;
+COMMENT ON COLUMN edu.course_topic.theory_title IS 'Заголовок теоретической главы темы';
+COMMENT ON COLUMN edu.course_topic.theory_body IS 'Текст теоретической главы (простая разметка: абзацы, ##, списки, код)';
 ALTER TABLE edu.semester ADD COLUMN IF NOT EXISTS registration_from date NULL;
 ALTER TABLE edu.semester ADD COLUMN IF NOT EXISTS registration_to   date NULL;
 ALTER TABLE edu.semester ADD COLUMN IF NOT EXISTS change_to         date NULL;
