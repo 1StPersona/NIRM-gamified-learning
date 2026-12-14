@@ -29,6 +29,7 @@ load:          # сервис должен быть запущен (make up)
 report:
 	$(PY) -m bench.report
 
+<<<<<<< HEAD
 realdata:      # открытые датасеты: ASSISTments 2009, KDD Cup 2010, OULAD
 	$(PY) -m pip install -r requirements-realdata.txt
 	$(PY) -m realdata.fetch
@@ -38,3 +39,14 @@ realdata:      # открытые датасеты: ASSISTments 2009, KDD Cup 20
 	$(PY) -m realdata.report
 
 .PHONY: install test simulate policies analyze micro up load report realdata
+=======
+.PHONY: install test simulate micro up load report
+
+demo:          # сервис с веб-интерфейсом и 18 синтетическими студентами: http://127.0.0.1:8000/app/
+	NIRM_DEMO=1 $(PY) -m uvicorn services.gamification_api.app:app --port 8000
+
+e2e:           # нужен playwright: pip install playwright && python -m playwright install chromium
+	$(PY) -m pytest -v tests/test_e2e_ui.py
+
+.PHONY: demo e2e
+>>>>>>> origin/claude/project-thread-qmblaa

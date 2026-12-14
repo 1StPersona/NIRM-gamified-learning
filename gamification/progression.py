@@ -59,8 +59,10 @@ class Profile:
 BADGES = {
     "first_blood": lambda p: p.solved >= 1,
     "ten_quests": lambda p: p.solved >= 10,
+    "quest_master": lambda p: p.solved >= 25,
     "streak_7": lambda p: p.streak_days >= 7,
     "sniper": lambda p: p.first_try_solved >= 5,
+    "level_5": lambda p: p.level >= 5,
 }
 
 

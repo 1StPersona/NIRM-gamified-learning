@@ -3,9 +3,14 @@ __pycache__/
 .venv/
 venv/
 *.pyc
+<<<<<<< HEAD
 paper/*.aux
 paper/*.log
 paper/*.blg
 paper/*.bbl
 paper/*.out
 data/raw/
+=======
+.env
+.env.*
+>>>>>>> origin/claude/project-thread-qmblaa

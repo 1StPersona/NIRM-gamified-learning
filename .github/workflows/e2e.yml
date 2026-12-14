@@ -1,0 +1,19 @@
+name: UI e2e
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt playwright==1.66.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Сквозные тесты веб-интерфейса (Chromium, 1180 и 390 px, светлая и тёмная тема)
+        run: pytest -v tests/test_e2e_ui.py
