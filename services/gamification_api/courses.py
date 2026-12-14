@@ -450,6 +450,23 @@ JOBS: dict[str, dict] = {}
 _TASKS: set[asyncio.Task] = set()
 
 
+async def _ai_lessons(course: dict, limit: int = 4) -> list[dict]:
+    """Теоретическая глава на каждую тему (до 15), параллельно не больше limit запросов. Сбой одной главы не мешает остальным."""
+    from .lessons import _topics, ai_lesson
+    sem = asyncio.Semaphore(limit)
+
+    async def one(topic: str) -> dict | None:
+        async with sem:
+            try:
+                g = await ai_lesson(course, topic)
+                return {"topic": topic, "title": g.title[:120], "body": g.body[:20000]}
+            except Exception as e:
+                log.warning("lesson %s failed: %s", topic, e)
+                return None
+    got = await asyncio.gather(*(one(t) for t in _topics(course, course.get("tasks", []))[:15]))
+    return [x for x in got if x]
+
+
 async def _import_job(job_id: str, name: str, data: bytes, n_tasks: int, author: str) -> None:
     job = JOBS[job_id]
     store = _app()._store()
@@ -468,7 +485,10 @@ async def _import_job(job_id: str, name: str, data: bytes, n_tasks: int, author:
             tasks, dropped = await asyncio.to_thread(clean_generated, gen, cid)
             course |= {"title": gen.title[:120] or name, "description": gen.description[:2000], "tasks": tasks,
                        "seq": len(tasks), "topics": gen.topics}
-            job["message"] = f"Создано задач: {len(tasks)}" + (f", отброшено при проверке: {dropped}" if dropped else "")
+            job["step"] = "ИИ пишет теорию по темам"
+            course["lessons"] = await _ai_lessons(course)
+            job["message"] = (f"Создано задач: {len(tasks)}" + (f", отброшено при проверке: {dropped}" if dropped else "")
+                              + f", теоретических глав: {len(course['lessons'])}")
             job["ai"] = True
         except Exception as e:  # нет ключа, сеть, отказ — черновик только с темами
             log.warning("syllabus AI failed: %s", e)

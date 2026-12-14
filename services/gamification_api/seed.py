@@ -114,6 +114,35 @@ DEMO_COURSES = [
 ]
 
 
+# Стартовые семестры: весенний с открытой регистрацией (неделя замены после неё) и прошедший осенний.
+SEMESTERS = [
+    {"id": "s-осень-2026", "name": "Осень 2026", "starts": "2026-09-01", "ends": "2026-12-27",
+     "reg_from": "2026-08-10", "reg_to": "2026-08-31", "change_to": "2026-09-07"},
+    {"id": "s-весна-2027", "name": "Весна 2027", "starts": "2027-01-18", "ends": "2027-05-30",
+     "reg_from": "2026-12-01", "reg_to": "2027-01-17", "change_to": "2027-01-24"},
+]
+
+
+async def seed_semesters(store: Store) -> None:
+    """Сроки стартовых семестров. Семестр, у которого администратор уже задал сроки, не трогаем."""
+    have = {s["id"]: s for s in await store.list_docs("semesters")}
+    for s in SEMESTERS:
+        if not (have.get(s["id"]) or {}).get("reg_to"):
+            await store.save_doc("semesters", dict(s))
+
+
+async def seed_lessons(store: Store) -> None:
+    """Теоретические главы стартовых курсов. Курс, где преподаватель уже завёл главы, не трогаем."""
+    from . import catalog as cat
+    from .lessons_content import DEMO
+
+    for c in await store.list_courses():
+        if c["id"] in DEMO and not c.get("lessons") and not c.get("lessons_seeded"):
+            c["lessons"], c["lessons_seeded"] = DEMO[c["id"]], True
+            await store.save_course(c)
+            cat.register_course(c)
+
+
 async def seed_campus(store: Store, with_students: bool = True) -> None:
     """Группы, преподаватель и каталог курсов для демонстрации. Повторно не создаётся."""
     from . import catalog as cat

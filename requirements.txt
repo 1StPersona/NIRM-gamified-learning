@@ -15,3 +15,5 @@ pyjwt[crypto]==2.15.1
 python-multipart==0.0.34
 anthropic==2.20.0
 pypdf==7.3.1
+psycopg[binary]==3.3.10
+psycopg-pool==3.3.4

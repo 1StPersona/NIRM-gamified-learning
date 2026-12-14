@@ -159,7 +159,9 @@
     if (!code && !err) return;
     const saved = JSON.parse(sessionStorage.getItem("nq.pkce") || "null");
     sessionStorage.removeItem("nq.pkce");
-    history.replaceState(null, "", location.pathname + ((saved && saved.hash) || "#/tasks"));
+    // после входа — главная; ссылка на конкретную задачу, главу или карточку сохраняется
+    const back = saved && saved.hash && /^#\/(task|learn|admin|groups|semesters)\//.test(saved.hash) ? saved.hash : "#/home";
+    history.replaceState(null, "", location.pathname + back);
     if (err) { AUTH.error = qs.get("error_description") || "вход отменён"; return; }
     if (!saved || saved.state !== qs.get("state")) { AUTH.error = "ответ Keycloak не совпал с запросом, войдите ещё раз"; return; }
     try {
@@ -217,7 +219,7 @@
     const h = location.hash.replace(/^#/, "") || "/home";
     const [path, query] = h.split("?");
     const parts = path.split("/").filter(Boolean);
-    return { view: parts[0] || "tasks", id: parts[1], params: new URLSearchParams(query || "") };
+    return { view: parts[0] || "home", id: parts[1], params: new URLSearchParams(query || "") };
   }
   function go(hash, replace) {
     if (replace) history.replaceState(null, "", hash); else location.hash = hash;
@@ -283,7 +285,7 @@
   }
   function setCourse(id) { S.course = id; localStorage.setItem("nq.course", id); paintHead(); }
   const TITLES = { analytics: "Аналитика", cabinet: "Личный кабинет", leaderboard: "Рейтинг", group: "Студенты", admin: "Мои курсы",
-    enroll: "Запись на курсы", groups: "Группы", users: "Пользователи", catalog: "Каталог курсов" };
+    enroll: "Семестр", learn: "Учебник", study: "Исследование", semesters: "Семестры", groups: "Группы", users: "Пользователи", catalog: "Каталог курсов" };
   function paintTitle(view) {
     S.view = view;
     document.body.dataset.view = view || "home";
@@ -347,6 +349,81 @@
   };
 
   // ---------- вкладка «Задания» ----------
+  // ---------- теория: простая разметка глав ----------
+  function md(src) {
+    const blocks = [];
+    let t = String(src || "").replace(/\r/g, "").replace(/```[^\n]*\n([\s\S]*?)```/g, (_, c) => { blocks.push(c.replace(/\n$/, "")); return `\u0000${blocks.length - 1}\u0000`; });
+    const inline = (x) => esc(x).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\*([^*\s][^*]*)\*/g, "<i>$1</i>");
+    return t.split(/\n{2,}/).map((para) => {
+      const p = para.trim();
+      if (!p) return "";
+      const m = p.match(/^\u0000(\d+)\u0000$/);
+      if (m) return `<pre class="nq-code"><code>${highlight(blocks[+m[1]])}</code></pre>`;
+      const parts = p.split(/\n/);
+      if (/^## /.test(parts[0])) return `<h3>${inline(parts[0].slice(3))}</h3>` + (parts.length > 1 ? md(parts.slice(1).join("\n")) : "");
+      if (parts.every((l) => /^- /.test(l))) return `<ul>${parts.map((l) => `<li>${inline(l.slice(2))}</li>`).join("")}</ul>`;
+      if (parts.every((l) => /^\d+[.)] /.test(l))) return `<ol>${parts.map((l) => `<li>${inline(l.replace(/^\d+[.)] /, ""))}</li>`).join("")}</ol>`;
+      if (/\u0000\d+\u0000/.test(p)) return p.split(/\n/).map((l) => { const k = l.match(/^\u0000(\d+)\u0000$/); return k ? `<pre class="nq-code"><code>${highlight(blocks[+k[1]])}</code></pre>` : l.trim() ? `<p>${inline(l)}</p>` : ""; }).join("");
+      return `<p>${parts.map(inline).join("<br>")}</p>`;
+    }).join("");
+  }
+  const LESSONS = {};
+  async function loadLessons(cid, fresh) {
+    if (!LESSONS[cid] || fresh) LESSONS[cid] = await api(`/api/courses/${enc(cid)}/lessons`);
+    return LESSONS[cid];
+  }
+  const readKey = (cid) => `nq.read.${S.user}.${cid}`;
+  const readSet = (cid) => new Set(JSON.parse(localStorage.getItem(readKey(cid)) || "[]"));
+  function markRead(cid, topic) { const r = readSet(cid); r.add(topic); localStorage.setItem(readKey(cid), JSON.stringify([...r])); }
+
+  async function viewLearn(params, rid) {
+    $view.innerHTML = loading("учебник");
+    const courses = await loadCourses().catch(() => []);
+    if (rid !== S.renderId) return;
+    const cid = params.get("c") && courses.some((c) => c.id === params.get("c")) ? params.get("c") : S.course;
+    if (cid !== S.course) setCourse(cid);
+    let L;
+    try { L = await loadLessons(cid); } catch (e) { if (rid === S.renderId) errorBlock($view, "учебник", e, () => viewLearn(params, rid)); return; }
+    if (rid !== S.renderId) return;
+    const chs = L.chapters;
+    const want = params.get("t");
+    const cur = chs.find((x) => x.topic === want) || chs.find((x) => x.has_theory && !readSet(cid).has(x.topic)) || chs.find((x) => x.has_theory) || chs[0];
+    if (cur && cur.has_theory) markRead(cid, cur.topic);
+    const read = readSet(cid);
+    const i = chs.indexOf(cur);
+    const nextT = chs.slice(i + 1).find((x) => x.has_theory);
+    const prevT = chs.slice(0, Math.max(0, i)).reverse().find((x) => x.has_theory);
+    const href = (x) => `#/learn?c=${enc(cid)}&t=${enc(x.topic)}`;
+    const pickCourse = courses.length > 1 ? `<div class="nq-course-pick"><label for="l-course" class="muted">Курс</label>
+        <select class="select" id="l-course">${courses.map((c) => `<option value="${esc(c.id)}"${c.id === cid ? " selected" : ""}>${esc(c.title)}</option>`).join("")}</select></div>` : "";
+    const done = chs.filter((x) => x.has_theory && read.has(x.topic)).length;
+    $view.innerHTML = `${pickCourse}
+      <div class="nq-learn">
+        <nav class="card nq-toc" aria-label="Оглавление">
+          <div class="card-h">Оглавление <span class="muted num" style="text-transform:none;letter-spacing:0">${done} из ${L.with_theory}</span></div>
+          <div class="nq-bar" style="margin:0 0 10px"><span style="width:${L.with_theory ? (done / L.with_theory) * 100 : 0}%"></span></div>
+          <ol>${chs.map((x) => `<li><a href="${href(x)}" class="${x === cur ? "active" : ""}${x.has_theory ? "" : " empty"}"${x === cur ? ' aria-current="page"' : ""}>
+            <span class="nq-toc-n${x.has_theory && read.has(x.topic) ? " read" : ""}">${x.has_theory && read.has(x.topic) ? "✓" : x.n}</span>
+            <span><b>${esc(x.title)}</b><span class="nq-sub">${x.has_theory ? `${x.minutes} мин чтения` : "теории пока нет"} · ${x.tasks.length} ${plural(x.tasks.length, "задача", "задачи", "задач")}</span></span></a></li>`).join("")}</ol>
+        </nav>
+        ${cur ? `<article class="card nq-lesson">
+          <div class="nq-eyebrow">Глава ${cur.n} · ${esc(cur.topic)}</div>
+          <h2>${esc(cur.title)}</h2>
+          ${cur.has_theory ? `<div class="nq-sub" style="margin-bottom:14px">${cur.minutes} мин чтения</div><div class="nq-prose">${md(cur.body)}</div>`
+            : `<div class="nq-sub" style="margin:12px 0">Преподаватель ещё не добавил теорию к этой теме. Можно сразу перейти к задачам.</div>`}
+          <div class="nq-lesson-foot">
+            ${cur.tasks.length ? `<a class="btn btn-primary" href="#/tasks?topic=${enc(cur.topic)}" data-go="${esc(cid)}" style="text-decoration:none">${ICON.next} Решать задачи темы · ${cur.tasks.length}</a>` : ""}
+            <span style="flex:1"></span>
+            ${prevT ? `<a class="btn btn-ghost btn-sm" href="${href(prevT)}" style="text-decoration:none">← ${esc(prevT.title)}</a>` : ""}
+            ${nextT ? `<a class="btn btn-secondary btn-sm" href="${href(nextT)}" style="text-decoration:none">Дальше: ${esc(nextT.title)} →</a>` : ""}
+          </div></article>` : emptyArt("Глав пока нет", "В этом курсе ещё нет теории")}
+      </div>`;
+    const sel = document.getElementById("l-course");
+    if (sel) sel.onchange = () => { setCourse(sel.value); go(`#/learn?c=${enc(sel.value)}`); };
+    $view.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => setCourse(a.dataset.go));
+    window.scrollTo(0, 0);
+  }
+
   async function viewTasks(params, rid) {
     const st = params.get("status") || "all", topic = params.get("topic") || "", q = params.get("q") || "";
     const page = Math.max(1, +params.get("page") || 1);
@@ -467,7 +544,7 @@
       <div class="nq-task-h"><span class="mono muted">${t.id}</span><h2>${esc(t.title)}</h2><span id="t-status">${statusChip(t.status)}</span></div>
       <div class="nq-task" style="margin-top:12px">
         <div class="card">
-          <div class="card-h"><span>${t.kind === "output" ? esc(t.question) : KIND[t.kind]}</span><span class="chip chip-gray" style="text-transform:none;letter-spacing:0">${esc(t.topic)}</span></div>
+          <div class="card-h"><span>${t.kind === "output" ? esc(t.question) : KIND[t.kind]}</span><span class="row" style="gap:8px"><span id="t-theory"></span><span class="chip chip-gray" style="text-transform:none;letter-spacing:0">${esc(t.topic)}</span></span></div>
           ${t.kind !== "output" ? `<p class="nq-question">${esc(t.question)}</p>` : ""}
           ${t.code ? `<pre class="nq-code" aria-label="Код программы"><code>${highlight(t.code)}</code></pre>` : ""}
           <form id="answer-form" autocomplete="off">
@@ -501,6 +578,11 @@
         </aside>
       </div>`;
 
+    loadLessons(t.course).then((L) => {
+      const ch = L.chapters.find((x) => x.topic === t.topic && x.has_theory);
+      const box = document.getElementById("t-theory");
+      if (ch && box && rid === S.renderId) box.innerHTML = `<a class="chip chip-blue nq-theory-link" href="#/learn?c=${enc(t.course)}&t=${enc(t.topic)}" title="${esc(ch.title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${NI.learn}</svg>Теория</a>`;
+    }).catch(() => {});
     const $out = document.getElementById("t-out");
     const $form = document.getElementById("answer-form");
     // для выбора варианта поле ответа: отмеченная радиокнопка
@@ -863,7 +945,7 @@
   // ---------- вкладка «Рейтинг» ----------
   async function viewLeaderboard(params, rid) {
     const page = Math.max(1, +params.get("page") || 1);
-    $view.innerHTML = `<div class="card card-table">
+    $view.innerHTML = `<div class="card card-table nq-lb-card">
       <div class="list-filters spread"><span class="muted" id="lb-me">Рейтинг по опыту за все решённые задачи</span>
         <button class="btn btn-secondary btn-sm" type="button" id="lb-refresh">${ICON.refresh} Обновить</button></div>
       <div id="lb">${loading("рейтинг")}</div></div>`;
@@ -883,12 +965,23 @@
           '<a class="btn btn-secondary btn-sm" href="#/tasks" style="text-decoration:none">К заданиям</a>');
         return;
       }
-      $lb.innerHTML = `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Место</th><th>Студент</th><th>Уровень</th><th class="right">Опыт</th></tr></thead>
-        <tbody>${data.items.map((r) => `<tr class="${r.user_id === S.user ? "nq-me" : ""}">
-          <td>${medal(r.rank)}</td>
-          <td>${esc(r.user_id)}${r.user_id === S.user ? ' <span class="chip chip-blue">Вы</span>' : ""}</td>
-          <td><span class="nq-lvl">${r.level}</span></td>
-          <td class="right num">${n(r.xp)} XP</td></tr>`).join("")}</tbody></table></div>
+      const best = Math.max(1, ...data.items.map((r) => r.xp_week || 0));
+      const ini = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+      $lb.innerHTML = `<ol class="nq-lb" aria-label="Рейтинг">${data.items.map((r) => `<li class="nq-lb-row${r.user_id === S.user ? " nq-me" : ""}">
+          <span class="nq-lb-rank">${medal(r.rank)}</span>
+          <span class="nq-avatar sm" aria-hidden="true">${esc(ini(r.name))}</span>
+          <span class="nq-lb-who"><span class="nq-title">${esc(r.name)}${r.user_id === S.user ? ' <span class="chip chip-blue">Вы</span>' : ""}</span>
+            <span class="nq-lb-facts">
+              <span title="Решено задач">${ICON.check} ${r.solved}</span>
+              <span title="Серия дней подряд" class="${r.streak ? "on" : ""}">${ICON.fire} ${r.streak}</span>
+              <span title="Значков">${ICON.gem} ${r.badges}</span></span></span>
+          <span class="nq-lb-level" title="Уровень ${r.level}: ${r.level_pct} % до следующего">
+            <span class="nq-lvl">${r.level}</span><span class="nq-bar"><span style="width:${r.level_pct}%"></span></span></span>
+          <span class="nq-lb-week" title="Опыт за последние 7 дней">
+            <span class="nq-spark"><span style="width:${Math.round(100 * (r.xp_week || 0) / best)}%"></span></span>
+            <span class="num ${r.xp_week ? "up" : "muted2"}">${r.xp_week ? "+" + n(r.xp_week) : "0"}</span></span>
+          <span class="nq-lb-xp num">${n(r.xp)}<small> XP</small></span></li>`).join("")}</ol>
+        <div class="nq-lb-legend nq-sub">${ICON.fire} серия дней · ${ICON.gem} значки · полоска — путь до следующего уровня · <b>+XP</b> — опыт за 7 дней</div>
         ${pager(page, data.size, data.total, (i) => hashWith("#/leaderboard", { page: i }))}`;
     };
     document.getElementById("lb-refresh").onclick = load;
@@ -1005,6 +1098,15 @@
   // ---------- вкладка преподавателя «Группа» ----------
   const COND = { control: "К", static: "СГ", adaptive: "АГ" };
   const COND_NAME = { control: "без игрового слоя", static: "статическая геймификация", adaptive: "адаптивная геймификация" };
+  // полные названия условий эксперимента: «К / СГ / АГ» без расшифровки непонятны
+  const COND_FULL = { control: "Контрольная", static: "Статическая", adaptive: "Адаптивная" };
+  const COND_HINT = {
+    control: "Контрольная группа: только задачи и вердикт, без опыта, уровней, значков и рейтинга. Задачи по порядку сложности.",
+    static: "Статическая геймификация: фиксированный опыт за задачу, уровни, значки, рейтинг. Задачи по порядку сложности.",
+    adaptive: "Адаптивная геймификация: всё из статической, опыт и подбор задач следуют рейтингу Эло (шанс решить ≈ 70 %).",
+  };
+  const condChip = (c) => `<span class="nq-cond ${c}" title="${esc(COND_HINT[c])}"><i aria-hidden="true"></i>${COND_FULL[c]}<small>${COND[c]}</small></span>`;
+  const condLegend = () => `<div class="nq-cond-legend">${Object.keys(COND).map((c) => `<div>${condChip(c)}<span class="nq-sub">${esc(COND_HINT[c].split(": ")[1])}</span></div>`).join("")}</div>`;
 
   async function viewGroup(params, rid) {
     const cond = params.get("condition") || "", q = params.get("q") || "";
@@ -1017,7 +1119,7 @@
             <span class="muted2" style="position:absolute;left:10px;display:flex">${ICON.search}</span>
             <input class="input" id="g-q" type="search" placeholder="Поиск студента" value="${esc(q)}" style="width:100%;padding-left:34px"></label>
           <div class="filter-pills" role="group" aria-label="Условие">
-            ${[["", "Все"], ...Object.entries(COND)].map(([v, l]) =>
+            ${[["", "Все группы"], ...Object.entries(COND_FULL)].map(([v, l]) =>
               `<button type="button" class="filter-pill${cond === v ? " active" : ""}" aria-pressed="${cond === v}" data-c="${v}">${l}</button>`).join("")}
           </div>
           <button class="btn btn-secondary btn-sm" type="button" data-csv="students">Студенты CSV</button>
@@ -1046,6 +1148,7 @@
     });
 
     const $sum = document.getElementById("g-sum"), $list = document.getElementById("g-list");
+    loadStudyCard(rid);
     const loadSummary = async () => {
       $sum.innerHTML = loading("сводку");
       let d;
@@ -1054,8 +1157,8 @@
       const f = (x, k = 2) => (x == null ? "—" : Number(x).toFixed(k).replace(".", ","));
       const r3 = d.rq3.explore;
       $sum.innerHTML = `<div class="nq-grid">${d.conditions.map((c) => `
-        <div class="card"><div class="card-h"><span>Условие ${c.label}</span></div>
-          <div class="nq-sub" style="margin:-6px 0 10px">${esc(COND_NAME[c.condition])}</div>
+        <div class="card"><div class="card-h"><span>${condChip(c.condition)}</span></div>
+          <div class="nq-sub" style="margin:-6px 0 10px">${esc(COND_HINT[c.condition].split(": ")[1])}</div>
           <div class="row" style="align-items:baseline;gap:8px"><span class="nq-big">${f(c.ei_mean)}</span><span class="muted">EI${c.ei_sd != null ? ` ± ${f(c.ei_sd)}` : ""}</span></div>
           <dl class="nq-facts" style="margin:12px 0 0">
             <dt>Студентов</dt><dd>${c.n}</dd>
@@ -1086,14 +1189,14 @@
         return;
       }
       const dt = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit" });
-      $list.innerHTML = `<div class="nq-scroll"><table class="tbl"><thead><tr><th>Студент</th><th>Условие</th>
+      $list.innerHTML = `${condLegend()}<div class="nq-scroll"><table class="tbl"><thead><tr><th>Студент</th><th title="Группа эксперимента">Группа</th>
           <th class="right" title="Индекс вовлечённости за последние 14 дней">EI</th><th class="right">Решено</th>
           <th class="right nq-hide-sm">Активных дней</th><th class="nq-hide-sm">Был</th></tr></thead>
         <tbody>${d.items.map((r) => `<tr>
           <td>${esc(r.user_id)}</td>
           <td><label class="nq-sr" for="c-${esc(r.user_id)}">Условие</label>
-            <select class="select" style="padding:4px 8px" id="c-${esc(r.user_id)}" data-u="${esc(r.user_id)}">
-            ${Object.entries(COND).map(([v, l]) => `<option value="${v}"${v === r.condition ? " selected" : ""}>${l}</option>`).join("")}</select></td>
+            <select class="select nq-cond-sel ${r.condition}" style="padding:4px 8px" id="c-${esc(r.user_id)}" data-u="${esc(r.user_id)}" title="${esc(COND_HINT[r.condition])}">
+            ${Object.keys(COND).map((v) => `<option value="${v}"${v === r.condition ? " selected" : ""}>${COND_FULL[v]} (${COND[v]})</option>`).join("")}</select></td>
           <td class="right num">${r.ei.toFixed(2).replace(".", ",")}</td>
           <td class="right num">${r.solved}</td>
           <td class="right num nq-hide-sm">${r.active_days}</td>
@@ -1105,7 +1208,7 @@
         sel.disabled = true;
         try {
           await api(`/api/teacher/students/${enc(sel.dataset.u)}/condition`, { method: "PUT", data: { condition: sel.value } });
-          msg.innerHTML = `<div class="toast success" style="margin:10px 0" role="status">${esc(sel.dataset.u)}: условие ${COND[sel.value]}. Сводка обновлена.</div>`;
+          msg.innerHTML = `<div class="toast success" style="margin:10px 0" role="status">${esc(sel.dataset.u)} переведён в группу «${COND_FULL[sel.value]}». Сводка обновлена.</div>`;
           loadSummary();
         } catch (e) {
           msg.innerHTML = `<div class="toast error" style="margin:10px 0" role="alert">Не удалось сменить условие: ${esc(e.message)}</div>`;
@@ -1175,6 +1278,24 @@
     };
   }
 
+  function readiness(c) {
+    const ts = c.tasks, d = ts.map((t) => +t.difficulty);
+    const checks = [
+      [!!(c.description || "").trim(), "Есть описание курса"],
+      [ts.length >= 5, `Не меньше 5 задач (сейчас ${ts.length})`],
+      [new Set(ts.map((t) => t.topic || "Общее")).size >= 2, "Задачи разбиты хотя бы на 2 темы"],
+      [d.some((x) => x <= -0.5) && d.some((x) => x >= 0.5), "Есть и лёгкие, и сложные задачи"],
+      [new Set(ts.map((t) => t.kind)).size >= 2, "Разные типы задач"],
+      [ts.filter((t) => (t.explanation || "").trim()).length >= Math.ceil(ts.length / 2) && ts.length > 0, "Пояснения хотя бы у половины задач"],
+      [ts.length > 0 && [...new Set(ts.map((t) => t.topic || "Общее"))].every((tp) => (c.lessons || []).some((x) => x.topic === tp)), "Теория у каждой темы"],
+    ];
+    const ok = checks.filter((x) => x[0]).length;
+    return `<div class="card"><div class="card-h">Готовность курса · ${ok} из ${checks.length}</div>
+      <div class="nq-bar wide" style="margin-bottom:12px"><span style="width:${Math.round(100 * ok / checks.length)}%"></span></div>
+      <ul class="nq-ready">${checks.map(([on, t]) => `<li class="${on ? "ok" : ""}">${on ? ICON.check : "<i></i>"}${esc(t)}</li>`).join("")}</ul>
+      <div class="nq-sub" style="margin-top:8px">Это подсказки, опубликовать можно и раньше.</div></div>`;
+  }
+
   async function viewCourse(cid, params, rid) {
     $view.innerHTML = loading("курс");
     let c;
@@ -1186,6 +1307,13 @@
     const ro = !!c.readonly;
     const editId = params.get("edit");
     const msg = params.get("msg");
+    const lessons = Object.fromEntries((c.lessons || []).map((x) => [x.topic, x]));
+    const byTopic = c.tasks.reduce((g, t) => ((g[t.topic || "Общее"] = g[t.topic || "Общее"] || []).push(t), g), {});
+    const groups = [...new Set([...Object.keys(byTopic), ...Object.keys(lessons), ...(c.topics || [])])].map((tp) => [tp, byTopic[tp] || []]);
+    const mins = (b) => Math.max(1, Math.round((b.match(/[\p{L}\p{N}_]+/gu) || []).length / 150));
+    const theoryBtn = (tp) => lessons[tp]
+      ? `<button class="chip chip-green nq-theory-btn" type="button" data-theory="${esc(tp)}"${ro ? " disabled" : ""} title="Открыть главу">${ICON.check} Теория · ${mins(lessons[tp].body)} мин</button>`
+      : ro ? "" : `<button class="chip chip-gray nq-theory-btn" type="button" data-theory="${esc(tp)}">+ Теория</button>`;
     $view.innerHTML = `${backLink("#/admin", "К курсам")}
       <div class="nq-task-h"><h2>${esc(c.title)}</h2>${statusChipCourse(c.status)}
         ${c.source === "syllabus" ? `<span class="chip chip-blue" title="${esc(c.syllabus_name || "")}">Из силлабуса</span>` : ""}</div>
@@ -1196,23 +1324,27 @@
             <div class="list-filters spread"><span class="card-h" style="border:0;margin:0;padding:0">Задачи · ${c.tasks.length}</span>
               ${ro ? "" : `<button class="btn btn-primary btn-sm" type="button" id="t-add">Добавить задачу</button>`}</div>
             <div id="t-editor-new"></div>
-            ${c.tasks.length ? `<div class="nq-scroll"><table class="tbl"><thead><tr><th class="nq-hide-sm">№</th><th>Задача</th><th class="nq-hide-sm">Тип</th>
-              <th class="right nq-hide-sm" title="Начальная сложность по шкале Эло">Сложность</th>${ro ? "" : "<th></th>"}</tr></thead>
-              <tbody>${c.tasks.map((t) => `<tr data-tid="${esc(t.id)}">
-                <td class="mono muted nq-hide-sm">${esc(t.id)}</td>
-                <td><span class="nq-title">${esc(t.title)}</span><div class="nq-sub">${esc(t.topic || "Общее")}</div></td>
-                <td class="nq-hide-sm"><span class="chip chip-gray">${KIND_SHORT[t.kind] || t.kind}</span></td>
-                <td class="right num nq-hide-sm">${Number(t.difficulty).toFixed(1).replace(".", ",")}</td>
-                ${ro ? "" : `<td class="right" style="white-space:nowrap"><button class="btn btn-ghost btn-sm" type="button" data-edit="${esc(t.id)}">Изменить</button>
-                  <button class="btn btn-ghost btn-sm" type="button" data-del="${esc(t.id)}" aria-label="Удалить ${esc(t.title)}">Удалить</button></td>`}</tr>
-                <tr data-editor="${esc(t.id)}" hidden><td colspan="5" style="background:var(--s2)"></td></tr>`).join("")}</tbody></table></div>`
+            ${groups.length ? groups.map(([topic, ts]) => `
+              <div class="nq-ctopic"><div class="nq-ctopic-h"><b>${esc(topic)}</b><span class="muted num">${ts.length} ${plural(ts.length, "задача", "задачи", "задач")}</span>
+                ${theoryBtn(topic)}</div>
+                <div data-theory-ed="${esc(topic)}" hidden></div>
+              ${ts.map((t) => `<div class="nq-ctask" data-tid="${esc(t.id)}">
+                <span class="nq-ctask-ic ${t.kind}" title="${esc(KIND_SHORT[t.kind] || t.kind)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${(KIND_INFO[t.kind] || KIND_INFO.output)[2]}</svg></span>
+                <span class="nq-ctask-body"><span class="nq-title">${esc(t.title)}</span>
+                  <span class="nq-sub">${esc(KIND_SHORT[t.kind] || t.kind)} · ${esc((t.question && t.question !== "Что выведет программа?" ? t.question : t.code || "").split("\n")[0].slice(0, 90))}</span></span>
+                <span class="nq-diff ${diffCls(+t.difficulty)}" title="Стартовая сложность ${Number(t.difficulty).toFixed(1).replace(".", ",")}">${diffLabel(+t.difficulty)}</span>
+                ${ro ? "" : `<span class="nq-ctask-act"><button class="btn btn-ghost btn-sm" type="button" data-edit="${esc(t.id)}">Изменить</button>
+                  <button class="btn btn-ghost btn-sm" type="button" data-del="${esc(t.id)}" aria-label="Удалить ${esc(t.title)}">Удалить</button></span>`}
+              </div><div data-editor="${esc(t.id)}" hidden></div>`).join("")}</div>`).join("")
               : emptyBlock("В курсе пока нет задач", ro ? "" : "Добавьте задачи вручную или создайте курс из силлабуса")}
+            ${ro ? "" : `<div class="nq-ctopic-add"><button class="btn btn-ghost btn-sm" type="button" id="th-new">+ Глава без задач</button>
+              <span class="nq-sub">Вводная или обзорная теория, задачи к ней можно добавить позже</span></div>`}
           </div>
         </div>
         <aside class="nq-stack">
           ${ro ? `<div class="card"><div class="card-h">Встроенный курс</div><p class="muted" style="line-height:1.5">${esc(c.description)}</p>
             <p class="nq-sub" style="margin-top:10px">Задачи встроенного курса заданы в коде (catalog.py) и здесь не редактируются.</p></div>`
-          : `<div class="card"><div class="card-h">Публикация</div>
+          : `${readiness(c)}<div class="card"><div class="card-h">Публикация</div>
             <label class="row" style="gap:10px;cursor:pointer"><span class="switch"><input type="checkbox" id="c-pub"${c.status === "published" ? " checked" : ""}${c.tasks.length ? "" : " disabled"}><span class="track"></span><span class="thumb"></span></span>
               <span>${c.status === "published" ? "Студенты видят курс" : "Черновик, студенты не видят"}</span></label>
             ${c.tasks.length ? "" : '<div class="nq-sub" style="margin-top:8px">Опубликовать можно, когда есть хотя бы одна задача</div>'}
@@ -1268,102 +1400,211 @@
       };
     };
 
+    const topics = [...new Set([...c.tasks.map((t) => t.topic).filter(Boolean), ...(c.topics || [])])];
     const openEditor = (host, task) => {
-      host.innerHTML = taskForm(task);
-      wireTaskForm(host, task, async (data) => {
+      host.hidden = false;
+      host.innerHTML = taskForm(task, topics);
+      wireTaskForm(host, task, async (data, more) => {
         if (task) await api(`/api/admin/courses/${enc(cid)}/tasks/${enc(task.id)}`, { method: "PUT", data });
         else await api(`/api/admin/courses/${enc(cid)}/tasks`, data);
         S.courses = null;
-        reload(task ? "Задача сохранена" : "Задача добавлена");
-      }, () => { host.innerHTML = ""; const row = host.closest("tr"); if (row) row.hidden = true; });
+        reload(task ? "Задача сохранена" : "Задача добавлена", more ? "new" : "");
+      }, () => { host.innerHTML = ""; host.hidden = host.id !== "t-editor-new"; });
+      host.scrollIntoView({ block: "nearest" });
     };
     document.getElementById("t-add").onclick = () => openEditor(document.getElementById("t-editor-new"), null);
-    if (editId === "new" && !c.tasks.length) openEditor(document.getElementById("t-editor-new"), null);
+    // ---- теоретическая глава темы: редактор с предпросмотром и черновиком от ИИ ----
+    const openTheory = (host, topic, isNew) => {
+      const les = lessons[topic] || { title: topic || "", body: "" };
+      host.hidden = false;
+      host.innerHTML = `<form class="nq-th wx-panel" data-th-form>
+        ${isNew ? '<label class="nq-field"><span>Тема главы</span><input class="input" name="topic" maxlength="80" required placeholder="Например: Введение"></label>' : ""}
+        <label class="nq-field"><span>Заголовок главы</span><input class="input" name="title" maxlength="120" required value="${esc(les.title)}"></label>
+        <div class="nq-th-cols">
+          <label class="nq-field"><span>Текст <span class="muted2">· ## подзаголовок, - список, \`код\`, **жирный**, блок кода в \`\`\`</span></span>
+            <textarea class="textarea" name="body" rows="16" maxlength="20000" placeholder="Что студенту нужно знать перед задачами этой темы">${esc(les.body)}</textarea></label>
+          <div class="nq-field"><span>Так увидит студент</span><div class="card nq-prose nq-th-prev" data-th-prev></div></div>
+        </div>
+        <div data-th-msg></div>
+        <div class="nq-actions"><button class="btn btn-primary btn-sm" type="submit">Сохранить главу</button>
+          <button class="btn btn-secondary btn-sm" type="button" data-th-ai>✨ Черновик от ИИ</button>
+          ${lessons[topic] ? '<button class="btn btn-ghost btn-sm" type="button" data-th-del>Удалить главу</button>' : ""}
+          <button class="btn btn-ghost btn-sm" type="button" data-th-cancel>Отмена</button></div></form>`;
+      const f = host.querySelector("[data-th-form]");
+      const msgBox = f.querySelector("[data-th-msg]");
+      const prev = () => { f.querySelector("[data-th-prev]").innerHTML = f.body.value.trim() ? md(f.body.value) : '<span class="nq-sub">Пока пусто</span>'; };
+      f.body.oninput = prev; prev();
+      const tp = () => (isNew ? f.topic.value.trim() : topic);
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        if (!tp() || !f.title.value.trim() || !f.body.value.trim()) { msgBox.innerHTML = '<div class="toast error" role="alert">Заполните тему, заголовок и текст</div>'; return; }
+        try { await api(`/api/admin/courses/${enc(cid)}/lessons/${enc(tp())}`, { method: "PUT", data: { title: f.title.value, body: f.body.value } }); delete LESSONS[cid]; reload("Глава сохранена", ""); }
+        catch (err) { msgBox.innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
+      };
+      f.querySelector("[data-th-ai]").onclick = async (e) => {
+        if (!tp()) { msgBox.innerHTML = '<div class="toast error" role="alert">Сначала укажите тему</div>'; return; }
+        if (f.body.value.trim() && e.currentTarget.dataset.sure !== "1") { e.currentTarget.dataset.sure = "1"; e.currentTarget.textContent = "Заменить текст черновиком?"; return; }
+        const b = e.currentTarget; b.disabled = true; b.textContent = "ИИ пишет главу…";
+        try { const d = await api(`/api/admin/courses/${enc(cid)}/lessons/${enc(tp())}/draft`, { method: "POST" }); f.title.value = d.title; f.body.value = d.body; prev();
+          msgBox.innerHTML = '<div class="toast success" role="status">Черновик готов: прочитайте, поправьте и сохраните</div>'; }
+        catch (err) { msgBox.innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
+        b.disabled = false; b.dataset.sure = ""; b.textContent = "✨ Черновик от ИИ";
+      };
+      const del = f.querySelector("[data-th-del]");
+      if (del) del.onclick = async () => {
+        if (del.dataset.sure !== "1") { del.dataset.sure = "1"; del.textContent = "Точно удалить главу?"; return; }
+        try { await api(`/api/admin/courses/${enc(cid)}/lessons/${enc(topic)}`, { method: "DELETE" }); delete LESSONS[cid]; reload("Глава удалена", ""); }
+        catch (err) { msgBox.innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
+      };
+      f.querySelector("[data-th-cancel]").onclick = () => { host.innerHTML = ""; host.hidden = true; };
+      (isNew ? f.topic : f.title).focus();
+    };
+    $view.querySelectorAll("[data-theory]").forEach((b) => b.onclick = () =>
+      openTheory($view.querySelector(`[data-theory-ed="${CSS.escape(b.dataset.theory)}"]`), b.dataset.theory, false));
+    const thNew = document.getElementById("th-new");
+    if (thNew) thNew.onclick = () => { const h = document.getElementById("t-editor-new"); openTheory(h, "", true); h.scrollIntoView({ block: "nearest" }); };
+    if (editId === "new") openEditor(document.getElementById("t-editor-new"), null);
     $view.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => {
-      const row = $view.querySelector(`tr[data-editor="${CSS.escape(b.dataset.edit)}"]`);
-      row.hidden = false;
-      openEditor(row.firstElementChild, c.tasks.find((t) => t.id === b.dataset.edit));
+      openEditor($view.querySelector(`[data-editor="${CSS.escape(b.dataset.edit)}"]`), c.tasks.find((t) => t.id === b.dataset.edit));
     });
     $view.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => {
-      const row = $view.querySelector(`tr[data-editor="${CSS.escape(b.dataset.del)}"]`);
+      const row = $view.querySelector(`[data-editor="${CSS.escape(b.dataset.del)}"]`);
       const t = c.tasks.find((x) => x.id === b.dataset.del);
       row.hidden = false;
-      row.firstElementChild.innerHTML = `<div class="nq-confirm wx-panel" role="group" aria-label="Подтверждение"><p>Удалить задачу «${esc(t.title)}»?${c.tasks.length === 1 ? " Это последняя задача: курс станет черновиком." : ""}</p>
+      row.innerHTML = `<div class="nq-confirm wx-panel" role="group" aria-label="Подтверждение"><p>Удалить задачу «${esc(t.title)}»?${c.tasks.length === 1 ? " Это последняя задача: курс станет черновиком." : ""}</p>
         <div class="row"><button class="btn btn-secondary btn-sm" type="button" data-no>Оставить</button><button class="btn btn-danger btn-sm" type="button" data-yes>Удалить</button></div></div>`;
-      row.querySelector("[data-no]").onclick = () => { row.hidden = true; row.firstElementChild.innerHTML = ""; };
+      row.querySelector("[data-no]").onclick = () => { row.hidden = true; row.innerHTML = ""; };
       row.querySelector("[data-yes]").onclick = async (ev) => {
         ev.target.disabled = true;
         try { await api(`/api/admin/courses/${enc(cid)}/tasks/${enc(t.id)}`, { method: "DELETE" }); S.courses = null; reload("Задача удалена"); }
-        catch (err) { ev.target.disabled = false; row.firstElementChild.insertAdjacentHTML("beforeend", `<div class="toast error" role="alert">${esc(err.message)}</div>`); }
+        catch (err) { ev.target.disabled = false; row.insertAdjacentHTML("beforeend", `<div class="toast error" role="alert">${esc(err.message)}</div>`); }
       };
     });
   }
 
-  function taskForm(t) {
-    t = t || { kind: "choice", title: "", topic: "", question: "", code: "", options: [], answer: "", accept: [], explanation: "", difficulty: 0 };
-    const kindOpt = (v) => `<option value="${v}"${t.kind === v ? " selected" : ""}>${KIND_SHORT[v]}</option>`;
-    return `<form class="nq-form wx-panel" data-task-form style="margin:12px 0" novalidate>
-      <label class="nq-field"><span>Тип задачи</span><select class="select" name="kind">${kindOpt("choice")}${kindOpt("short")}${kindOpt("output")}</select></label>
-      <label class="nq-field"><span>Сложность (Эло)</span><input class="input" name="difficulty" type="number" step="0.1" min="-3" max="3" value="${Number(t.difficulty)}">
-        <span class="hint">−3 очень легко, 0 средне, +3 очень сложно</span></label>
-      <label class="nq-field"><span>Название</span><input class="input" name="title" value="${esc(t.title)}" maxlength="120" required></label>
-      <label class="nq-field"><span>Тема</span><input class="input" name="topic" value="${esc(t.topic || "")}" maxlength="80" placeholder="Например: Сортировки"></label>
-      <label class="nq-field full"><span>Вопрос</span><textarea class="textarea" name="question" rows="2" maxlength="2000">${esc(t.kind === "output" && t.question === "Что выведет программа?" ? "" : t.question || "")}</textarea>
-        <span class="hint" data-for="output">Для «вывода кода» можно оставить пустым: будет «Что выведет программа?»</span></label>
-      <label class="nq-field full" data-only="output short choice"><span>Код (необязательно, для «вывода кода» обязательно)</span>
-        <textarea class="textarea mono" name="code" rows="6" maxlength="4000" spellcheck="false">${esc(t.code || "")}</textarea></label>
-      <div class="nq-actions full" data-only="output"><button class="btn btn-secondary btn-sm" type="button" data-run>Запустить код</button>
-        <span class="nq-sub">Ответ для «вывода кода» берётся из фактического вывода, вписывать не нужно.</span></div>
-      <div class="full" data-only="output" data-run-out></div>
-      <label class="nq-field full" data-only="choice"><span>Варианты, по одному в строке</span>
-        <textarea class="textarea" name="options" rows="4" maxlength="3000">${esc((t.options || []).join("\n"))}</textarea></label>
-      <label class="nq-field" data-only="choice short"><span>Верный ответ</span><input class="input" name="answer" value="${esc(t.kind !== "output" ? t.answer : "")}" maxlength="500">
-        <span class="hint" data-for="choice">Должен совпадать с одним из вариантов</span></label>
-      <label class="nq-field" data-only="short"><span>Другие верные ответы, по одному в строке</span>
-        <textarea class="textarea" name="accept" rows="2" maxlength="2000">${esc((t.accept || []).join("\n"))}</textarea></label>
-      <label class="nq-field full"><span>Объяснение (видно после ответа)</span><textarea class="textarea" name="explanation" rows="2" maxlength="2000">${esc(t.explanation || "")}</textarea></label>
-      <div class="nq-actions full"><button class="btn btn-primary btn-sm" type="submit">${t.id ? "Сохранить задачу" : "Добавить задачу"}</button>
-        <button class="btn btn-ghost btn-sm" type="button" data-cancel>Отмена</button></div>
-      <div class="full" data-msg></div>
+  // ---------- конструктор задачи ----------
+  const KIND_INFO = {
+    choice: ["Выбор варианта", "Студент выбирает один верный вариант из 2–6", '<circle cx="7" cy="7" r="3"/><path d="M13 7h8"/><circle cx="7" cy="17" r="3"/><path d="M13 17h8"/>'],
+    short: ["Короткий ответ", "Студент вводит слово или число, можно задать несколько верных", '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h6"/>'],
+    output: ["Что выведет код", "Студент пишет вывод программы, ответ сервер берёт из запуска", '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>'],
+  };
+  const diffLabel = (d) => (d <= -1.5 ? "очень легко" : d <= -0.5 ? "легко" : d < 0.5 ? "средне" : d < 1.5 ? "сложно" : "очень сложно");
+  const diffCls = (d) => (d <= -0.5 ? "easy" : d < 0.5 ? "mid" : "hard");
+
+  function taskForm(t, topics) {
+    t = t || { kind: "choice", title: "", topic: "", question: "", code: "", options: ["", ""], answer: "", accept: [], explanation: "", difficulty: 0 };
+    const opts = t.kind === "choice" && t.options && t.options.length ? t.options : ["", ""];
+    const q = t.kind === "output" && t.question === "Что выведет программа?" ? "" : t.question || "";
+    return `<form class="nq-tf wx-panel" data-task-form novalidate>
+      <div class="nq-tf-main">
+        <fieldset class="nq-kinds"><legend class="nq-tf-label">Тип задачи</legend>
+          ${Object.entries(KIND_INFO).map(([k, [name, hint, ic]]) => `<label class="nq-kind"><input type="radio" name="kind" value="${k}"${t.kind === k ? " checked" : ""}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${ic}</svg>
+            <b>${name}</b><span>${hint}</span></label>`).join("")}</fieldset>
+        <div class="nq-tf-row">
+          <label class="nq-field"><span>Название</span><input class="input" name="title" value="${esc(t.title)}" maxlength="120" placeholder="Коротко, о чём задача"></label>
+          <label class="nq-field"><span>Тема</span><input class="input" name="topic" value="${esc(t.topic || "")}" maxlength="80" list="tf-topics" placeholder="Выберите или впишите новую">
+            <datalist id="tf-topics">${topics.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></label>
+        </div>
+        <label class="nq-field"><span>Вопрос</span><textarea class="textarea" name="question" rows="2" maxlength="2000" placeholder="Что должен ответить студент?">${esc(q)}</textarea>
+          <span class="hint" data-for="output">Можно оставить пустым: студент увидит «Что выведет программа?»</span></label>
+        <label class="nq-field"><span><span data-for="output">Код программы</span><span data-for="choice short">Код к вопросу (необязательно)</span></span>
+          <textarea class="textarea mono" name="code" rows="5" maxlength="4000" spellcheck="false" placeholder="print(2 + 3 * 4)">${esc(t.code || "")}</textarea></label>
+        <div data-only="output" class="nq-tf-run"><button class="btn btn-secondary btn-sm" type="button" data-run>${ICON.next} Запустить и взять ответ</button>
+          <span class="nq-sub">Верный ответ — фактический вывод, вписывать не нужно.</span><div data-run-out></div></div>
+        <div data-only="choice" class="nq-field"><span>Варианты ответа <span class="muted2">· отметьте верный</span></span>
+          <div class="nq-optlist" data-opts>${opts.map((o) => optRow(o, o && o === t.answer)).join("")}</div>
+          <button class="btn btn-ghost btn-sm" type="button" data-add-opt style="align-self:flex-start">+ Вариант</button></div>
+        <div data-only="short" class="nq-tf-row">
+          <label class="nq-field"><span>Верный ответ</span><input class="input" name="answer" value="${esc(t.kind === "short" ? t.answer : "")}" maxlength="500"></label>
+          <label class="nq-field"><span>Тоже засчитывать <span class="muted2">· через запятую</span></span><input class="input" name="accept" value="${esc((t.accept || []).join(", "))}" maxlength="2000" placeholder="PK, первичный ключ"></label>
+        </div>
+        <label class="nq-field"><span>Сложность: <b data-diff-label>${diffLabel(+t.difficulty)}</b></span>
+          <input class="nq-range" type="range" name="difficulty" min="-3" max="3" step="0.5" value="${Number(t.difficulty)}">
+          <span class="nq-range-scale" aria-hidden="true"><span>очень легко</span><span>средне</span><span>очень сложно</span></span>
+          <span class="hint">Это стартовая оценка: дальше платформа уточняет сложность по ответам студентов (Эло).</span></label>
+        <label class="nq-field"><span>Пояснение после ответа <span class="muted2">· необязательно</span></span><textarea class="textarea" name="explanation" rows="2" maxlength="2000" placeholder="Почему верный ответ именно такой">${esc(t.explanation || "")}</textarea></label>
+        <div data-msg></div>
+        <div class="nq-actions"><button class="btn btn-primary btn-sm" type="submit">${t.id ? "Сохранить задачу" : "Добавить задачу"}</button>
+          ${t.id ? "" : '<button class="btn btn-secondary btn-sm" type="button" data-save-more>Добавить и создать ещё</button>'}
+          <button class="btn btn-ghost btn-sm" type="button" data-cancel>Отмена</button></div>
+      </div>
+      <aside class="nq-tf-preview" aria-label="Как увидит студент"><div class="nq-tf-label">Так увидит студент</div><div class="card" data-preview></div></aside>
     </form>`;
   }
+  const optRow = (v, on) => `<div class="nq-optrow"><input type="radio" name="correct" aria-label="Верный вариант"${on ? " checked" : ""}>
+    <input class="input" data-opt value="${esc(v)}" maxlength="500" placeholder="Вариант ответа"><button class="btn btn-ghost btn-sm" type="button" data-rm-opt aria-label="Убрать вариант">✕</button></div>`;
 
   function wireTaskForm(host, task, save, cancel) {
     const f = host.querySelector("[data-task-form]");
+    const kind = () => f.querySelector("input[name=kind]:checked").value;
+    const optInputs = () => [...f.querySelectorAll("[data-opt]")];
+    const preview = () => {
+      const k = kind(), d = +f.difficulty.value;
+      f.querySelector("[data-diff-label]").textContent = diffLabel(d);
+      const q = f.question.value.trim() || (k === "output" ? "Что выведет программа?" : "Текст вопроса");
+      const opts = optInputs().map((x) => x.value.trim()).filter(Boolean);
+      f.querySelector("[data-preview]").innerHTML = `<div class="nq-sub">${esc(f.topic.value.trim() || "Общее")} · <span class="nq-diff ${diffCls(d)}">${diffLabel(d)}</span></div>
+        <div class="nq-title" style="margin:6px 0">${esc(f.title.value.trim() || "Название задачи")}</div><p style="margin:0 0 8px">${esc(q)}</p>
+        ${f.code.value.trim() ? `<pre class="nq-code"><code>${highlight(f.code.value)}</code></pre>` : ""}
+        ${k === "choice" ? `<div class="nq-options">${(opts.length ? opts : ["Вариант 1", "Вариант 2"]).map((o) => `<label class="nq-option"><input type="radio" disabled><span>${esc(o)}</span></label>`).join("")}</div>`
+          : '<input class="input" disabled placeholder="Ответ студента" style="width:100%">'}`;
+    };
     const sync = () => {
-      const k = f.kind.value;
+      const k = kind();
       f.querySelectorAll("[data-only]").forEach((el) => { el.hidden = !el.dataset.only.split(" ").includes(k); });
-      f.querySelectorAll("[data-for]").forEach((el) => { el.hidden = el.dataset.for !== k; });
+      f.querySelectorAll("[data-for]").forEach((el) => { el.hidden = !el.dataset.for.split(" ").includes(k); });
+      preview();
     };
     sync();
-    f.kind.onchange = sync;
+    f.addEventListener("change", sync);
+    f.addEventListener("input", preview);
     f.title.focus();
     f.querySelector("[data-cancel]").onclick = cancel;
-    const lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
+    const list = f.querySelector("[data-opts]");
+    f.querySelector("[data-add-opt]").onclick = () => {
+      if (optInputs().length >= 6) return;
+      list.insertAdjacentHTML("beforeend", optRow("", false)); list.lastElementChild.querySelector("[data-opt]").focus(); preview();
+    };
+    list.onclick = (e) => {
+      const b = e.target.closest("[data-rm-opt]");
+      if (b && optInputs().length > 2) { b.parentElement.remove(); preview(); }
+    };
     f.querySelector("[data-run]").onclick = async (e) => {
       const out = f.querySelector("[data-run-out]");
-      e.target.disabled = true;
+      e.currentTarget.disabled = true;
       try {
         const r = await api("/api/admin/run", { code: f.code.value });
-        out.innerHTML = `<div class="nq-sub" style="margin-bottom:6px">Вывод (это и будет верный ответ):</div><div class="nq-reveal">${esc(r.output)}</div>`;
+        out.innerHTML = `<div class="nq-sub" style="margin:8px 0 4px">Вывод программы, он и будет верным ответом:</div><div class="nq-reveal">${esc(r.output)}</div>`;
       } catch (err) { out.innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
-      finally { e.target.disabled = false; }
+      finally { f.querySelector("[data-run]").disabled = false; }
     };
-    f.onsubmit = async (e) => {
-      e.preventDefault();
-      const k = f.kind.value;
+    const submit = async (more) => {
+      const k = kind(), m = f.querySelector("[data-msg]");
+      const rows = [...f.querySelectorAll(".nq-optrow")].map((r) => ({ v: r.querySelector("[data-opt]").value.trim(), on: r.querySelector("input[type=radio]").checked }));
+      const opts = rows.map((r) => r.v).filter(Boolean);
+      const right = (rows.find((r) => r.on) || {}).v || "";
       const data = { kind: k, title: f.title.value.trim(), topic: f.topic.value.trim(), question: f.question.value.trim(),
-        code: f.code.value.replace(/\s+$/, ""), options: k === "choice" ? lines(f.options.value) : [],
-        answer: k === "output" ? "" : f.answer.value.trim(), accept: k === "short" ? lines(f.accept.value) : [],
+        code: f.code.value.replace(/\s+$/, ""), options: k === "choice" ? opts : [],
+        answer: k === "choice" ? right : k === "short" ? f.answer.value.trim() : "",
+        accept: k === "short" ? f.accept.value.split(/[,\n]/).map((x) => x.trim()).filter(Boolean) : [],
         explanation: f.explanation.value.trim(), difficulty: Math.max(-3, Math.min(3, +f.difficulty.value || 0)) };
-      const m = f.querySelector("[data-msg]");
-      if (!data.title) { m.innerHTML = '<div class="toast error" role="alert">Укажите название</div>'; f.title.focus(); return; }
-      const b = f.querySelector("button[type=submit]"); b.disabled = true;
-      try { await save(data); } catch (err) {
-        b.disabled = false;
-        m.innerHTML = `<div class="toast error" role="alert">Не удалось сохранить: ${esc(err.message)}</div>`;
+      const err = !data.title ? "Укажите название"
+        : k === "choice" && opts.length < 2 ? "Нужно минимум два варианта"
+        : k === "choice" && !right ? "Отметьте верный вариант кружком слева"
+        : k === "short" && !data.answer ? "Укажите верный ответ"
+        : k !== "output" && !data.question ? "Напишите вопрос"
+        : k === "output" && !data.code.trim() ? "Для «что выведет код» нужна программа" : "";
+      if (err) { m.innerHTML = `<div class="toast error" role="alert">${err}</div>`; return; }
+      f.querySelectorAll("button[type=submit],[data-save-more]").forEach((b) => b.disabled = true);
+      try { await save(data, more); } catch (er) {
+        f.querySelectorAll("button[type=submit],[data-save-more]").forEach((b) => b.disabled = false);
+        m.innerHTML = `<div class="toast error" role="alert">Не удалось сохранить: ${esc(er.message)}</div>`;
       }
     };
+    f.onsubmit = (e) => { e.preventDefault(); submit(false); };
+    const more = f.querySelector("[data-save-more]");
+    if (more) more.onclick = () => submit(true);
   }
 
   function viewImport(params, rid) {
@@ -1460,7 +1701,7 @@
     try {
       [p, courses, hist] = await Promise.all([loadProfile(true), loadCourses(true), api(`/api/users/${enc(S.user)}/history?page=1&size=50`)]);
       courses = courses.filter((c) => (p.enrolled || []).includes(c.id));
-      if (!courses.length) { if (rid === S.renderId) homeOnboarding(p); return; }
+      if (!courses.length) { if (rid === S.renderId) { homeOnboarding(p); $view.insertAdjacentHTML("afterbegin", studyBanner(p)); } return; }
       if (!courses.some((c) => c.id === S.course)) setCourse(courses[0].id);
       const cur = courses.find((c) => c.id === S.course) || courses[0];
       const rec = await api(`/api/recommend?user=${enc(S.user)}&course=${enc(cur.id)}`).catch(() => null);
@@ -1481,7 +1722,7 @@
     const span = p.level_to - p.level_from;
     const nextBadge = (p.badges || []).find((b) => !b.earned);
 
-    $view.innerHTML = `<div class="nq-home">
+    $view.innerHTML = `${studyBanner(p)}<div class="nq-home">
       <div class="nq-stack" style="min-width:0">
         <section class="card nq-hero" aria-labelledby="h-cont">${HERO_ART}
           <div class="nq-hero-top"><span class="chip chip-blue" style="text-transform:none;letter-spacing:0">${esc(cur.title)}</span>
@@ -1714,22 +1955,68 @@
           ["3", "Растите", "Опыт, уровни, значки и серия дней подряд"]].map(([k, t, d]) => `<div class="card nq-step"><span class="nq-step-n">${k}</span><b>${t}</b><span class="nq-sub">${d}</span></div>`).join("")}
       </div>`;
   }
+  // ---------- студент: семестр и регистрация на предметы ----------
+  const dRu = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long" }) : "—";
+  const dSh = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(".", "") : "…";
+  const PHASE_CHIP = { open: "chip-green", soon: "chip-gray", registration: "chip-green", change: "chip-amber", locked: "chip-blue", finished: "chip-gray" };
+  const phaseChip = (ph) => `<span class="chip ${PHASE_CHIP[ph.code] || "chip-gray"}">${esc(ph.label)}</span>`;
+  function semTimeline(s) {
+    const ph = s.phase;
+    if (ph.code === "open") return "";
+    const at = { soon: -1, registration: 0, change: 1, locked: 2, finished: 4 }[ph.code];
+    const steps = [["Регистрация", `${dSh(s.reg_from)} – ${dSh(s.reg_to)}`, "выбираете предметы"],
+      ["Неделя замены", `до ${dSh(s.change_to)}`, "можно заменить предмет"],
+      ["Обучение", s.starts ? `${dSh(s.starts)} – ${dSh(s.ends)}` : "после замены", "набор зафиксирован"],
+      ["Итоги", s.ends ? `после ${dSh(s.ends)}` : "в конце семестра", "оценки и сертификат"]];
+    return `<ol class="nq-timeline" aria-label="Этапы семестра">${steps.map(([t, d, h], i) =>
+      `<li class="${i < at ? "done" : i === at ? "now" : ""}"${i === at ? ' aria-current="step"' : ""}><span class="nq-tl-dot">${i < at ? "✓" : i + 1}</span>
+        <b>${t}</b><span class="nq-tl-date num">${d}</span><span class="nq-sub">${h}</span></li>`).join("")}</ol>`;
+  }
   async function viewEnroll(params, rid) {
     const filter = ["mine", "open"].includes(params.get("f")) ? params.get("f") : "all";
-    $view.innerHTML = loading("каталог курсов");
-    let e;
+    $view.innerHTML = loading("семестр");
+    let e, sm;
     const load = async () => {
-      try { e = await api(`/api/enrollment?user=${enc(S.user)}`); } catch (err) { if (rid === S.renderId) errorBlock($view, "каталог", err, load); return; }
+      try { [e, sm] = await Promise.all([api(`/api/enrollment?user=${enc(S.user)}`), api(`/api/semesters?user=${enc(S.user)}`)]); }
+      catch (err) { if (rid === S.renderId) errorBlock($view, "семестр", err, load); return; }
       if (rid !== S.renderId) return;
       paint();
     };
+    function switcher(selId) {
+      if (sm.items.length < 2) return "";
+      return `<div class="nq-sem-switch" role="tablist" aria-label="Семестры">${sm.items.map((x) =>
+        `<a role="tab" aria-selected="${x.id === selId}" class="nq-sem-tab${x.id === selId ? " active" : ""}" href="#/enroll${x.current ? "" : "?s=" + enc(x.id)}">
+          <b>${esc(x.name)}</b><span>${x.current ? esc(x.phase.label) : `${x.courses.length} ${plural(x.courses.length, "курс", "курса", "курсов")} · ${x.credits} кр.`}</span></a>`).join("")}</div>`;
+    }
+    function paintPast(x) {
+      $view.innerHTML = `${switcher(x.id)}
+        <section class="card nq-sem-card"><div class="nq-sem-top"><div><div class="nq-eyebrow">Семестр</div><h2>${esc(x.name)}</h2></div>${phaseChip(x.phase)}</div>
+          ${semTimeline(x)}<div class="nq-sub">${esc(x.phase.note)}</div></section>
+        <div class="nq-sec-h"><h2>Пройденные предметы</h2><span class="muted num">${x.credits} ${plural(x.credits, "кредит", "кредита", "кредитов")}</span></div>
+        ${x.courses.length ? `<div class="nq-course-grid wide">${x.courses.map((c, i) => `<article class="card nq-course">
+          <div class="nq-course-cover ${coverClass(c, i)}"><div class="nq-course-ic" aria-hidden="true">${courseIcon(c)}</div><span class="chip">${c.credits} кр.</span></div>
+          <div class="nq-course-body"><h3>${esc(c.title)}</h3><div class="nq-course-foot"><span class="chip chip-gray nq-foot-start">Пройден</span>
+            <a class="btn btn-secondary btn-sm" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Открыть задания</a></div></div></article>`).join("")}</div>`
+          : emptyArt("Здесь пусто", "В этом семестре у вас не было предметов")}`;
+      $view.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => setCourse(a.dataset.go));
+    }
     function paint(msg) {
-      const rows = e.courses.filter((c) => filter === "mine" ? c.is_enrolled : filter === "open" ? !c.is_enrolled && c.open : true);
-      $view.innerHTML = `<div class="nq-enroll-head">
+      const sel = params.get("s");
+      const past = sel && sm.items.find((x) => x.id === sel && !x.current);
+      if (past) return paintPast(past);
+      const sem = e.semester, ph = sem.phase;
+      const rows = e.courses.filter((c) => filter === "mine" ? c.is_enrolled : filter === "open" ? !c.is_enrolled && !c.past_term && c.open : true);
+      const lockedNote = ph.code === "soon" ? "Регистрация ещё не открыта" : ph.code === "locked" || ph.code === "finished" ? "Набор зафиксирован" : "";
+      $view.innerHTML = `${switcher(sm.current)}
+        <section class="card nq-sem-card ${ph.code}"><div class="nq-sem-top"><div><div class="nq-eyebrow">${e.group ? `Группа ${esc(e.group.name)}` : "Без группы"}</div>
+            <h2>${esc(sem.name || "Текущий семестр")}</h2></div>${phaseChip(ph)}</div>
+          ${semTimeline(sem)}
+          <div class="nq-sem-note${ph.code === "change" ? " warn" : ""}">${ICON.next}<span>${esc(ph.note)}</span></div></section>
+        <div class="nq-enroll-head">
           <div class="card nq-enroll-meter">${creditMeter(e, true)}</div>
-          <div class="card nq-enroll-mine"><div class="card-h">Мой семестр <span class="muted num" style="text-transform:none;letter-spacing:0">${e.enrolled.length} ${plural(e.enrolled.length, "курс", "курса", "курсов")}</span></div>
+          <div class="card nq-enroll-mine"><div class="card-h">Мои предметы <span class="muted num" style="text-transform:none;letter-spacing:0">${e.enrolled.length} ${plural(e.enrolled.length, "курс", "курса", "курсов")}</span></div>
             ${e.enrolled.length ? `<div class="nq-mine-list">${e.courses.filter((c) => c.is_enrolled).map((c) => `<span class="nq-mine-chip">${esc(c.title)}<b>${c.credits}</b></span>`).join("")}</div>`
-              : '<div class="nq-sub">Пока пусто. Нажмите «Записаться» у курса ниже.</div>'}</div>
+              : `<div class="nq-sub">${ph.can_add ? "Пока пусто. Нажмите «Записаться» у курса ниже." : "Вы не записаны ни на один предмет."}</div>`}</div>
         </div>
         <div class="list-filters" style="padding:0;margin:4px 0 14px;border:0;background:none">
           <div class="filter-pills" role="group" aria-label="Какие курсы показать">
@@ -1737,21 +2024,23 @@
         </div>
         <div id="en-msg">${msg || ""}</div>
         ${rows.length ? `<div class="nq-course-grid wide">${rows.map((c, i) => {
-          const can = c.open && c.credits <= e.left;
+          const can = ph.can_add && c.open && c.credits <= e.left;
           return `<article class="card nq-course${c.is_enrolled ? " current" : ""}">
             <div class="nq-course-cover ${coverClass(c, i)}"><div class="nq-course-ic" aria-hidden="true">${courseIcon(c)}</div>
-              <span class="chip">${c.credits} ${plural(c.credits, "кредит", "кредита", "кредитов")}</span></div>
+              <span class="chip">${c.credits} ${plural(c.credits, "кредит", "кредита", "кредитов")}</span>
+              ${c.is_enrolled ? `<span class="nq-cover-tag">${ICON.check} Вы записаны</span>` : c.past_term ? `<span class="nq-cover-tag">Пройден · ${esc(c.past_term)}</span>` : ""}</div>
             <div class="nq-course-body">
               <h3>${esc(c.title)}</h3>
               <div class="nq-sub">${esc(c.teacher || "Questory")} · ${c.tasks} ${plural(c.tasks, "задача", "задачи", "задач")} · записано ${c.enrolled}</div>
               <p class="nq-clamp muted">${esc(c.description || "")}</p>
               <div class="nq-course-foot">
-                ${c.is_enrolled ? `<span class="chip chip-green">Вы записаны</span><span class="spacer" style="flex:1"></span>
-                  <button class="btn btn-ghost btn-sm" type="button" data-drop="${esc(c.id)}">Отписаться</button>
-                  <a class="btn btn-primary btn-sm" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Учиться</a>`
-                : !c.open ? '<span class="chip chip-gray">Запись закрыта</span>'
-                : `<span class="nq-sub">${can ? "" : `Не хватает ${c.credits - e.left} ${plural(c.credits - e.left, "кредита", "кредитов", "кредитов")}`}</span><span style="flex:1"></span>
-                  <button class="btn btn-primary btn-sm" type="button" data-enroll="${esc(c.id)}"${can ? "" : " disabled"}>${ICON.plus} Записаться</button>`}
+                ${c.is_enrolled ? `${ph.can_drop ? `<button class="btn btn-ghost btn-sm nq-foot-start" type="button" data-drop="${esc(c.id)}">${ph.code === "change" ? "Заменить" : "Отписаться"}</button>` : ""}
+                  <a class="btn btn-primary btn-sm nq-foot-end" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Учиться ${ICON.next}</a>`
+                : c.past_term ? `<a class="btn btn-secondary btn-sm nq-foot-end" href="#/tasks" data-go="${esc(c.id)}" style="text-decoration:none">Задания</a>`
+                : !c.open ? '<span class="chip chip-gray">Запись на курс закрыта</span>'
+                : !ph.can_add ? `<span class="chip chip-gray">${lockedNote}</span>`
+                : `${can ? "" : `<span class="nq-sub nq-foot-start">Не хватает ${c.credits - e.left} ${plural(c.credits - e.left, "кредита", "кредитов", "кредитов")}</span>`}
+                  <button class="btn btn-primary btn-sm nq-foot-end" type="button" data-enroll="${esc(c.id)}"${can ? "" : " disabled"}>${ICON.plus} Записаться</button>`}
               </div></div></article>`;
         }).join("")}</div>` : emptyArt("Здесь пусто", filter === "mine" ? "Вы ещё не записались ни на один курс" : "Все доступные курсы уже выбраны")}`;
       const act = async (fn, okText) => {
@@ -1759,7 +2048,8 @@
         catch (err) { document.getElementById("en-msg").innerHTML = `<div class="toast error" role="alert" style="margin-bottom:12px">${esc(err.message)}</div>`; }
       };
       $view.querySelectorAll("[data-enroll]").forEach((b) => b.onclick = () => { b.disabled = true; act(() => api("/api/enrollment", { course: b.dataset.enroll, user_id: S.user }), "Вы записаны на курс"); });
-      $view.querySelectorAll("[data-drop]").forEach((b) => b.onclick = () => { b.disabled = true; act(() => api(`/api/enrollment/${enc(b.dataset.drop)}?user=${enc(S.user)}`, { method: "DELETE" }), "Вы отписались от курса. Прогресс по задачам сохранён."); });
+      $view.querySelectorAll("[data-drop]").forEach((b) => b.onclick = () => { b.disabled = true; act(() => api(`/api/enrollment/${enc(b.dataset.drop)}?user=${enc(S.user)}`, { method: "DELETE" }),
+        ph.code === "change" ? "Предмет освобождён: выберите вместо него другой до конца недели замены" : "Вы отписались от курса. Прогресс по задачам сохранён."); });
       $view.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => setCourse(a.dataset.go));
     }
     await load();
@@ -1844,6 +2134,65 @@
       </div>`;
   }
 
+  // ---------- администратор: семестры и сроки регистрации ----------
+  async function viewSemesters(id, rid) {
+    $view.innerHTML = loading("семестры");
+    let list;
+    try { list = await api("/api/campus/semesters"); }
+    catch (e) { if (rid === S.renderId) errorBlock($view, "семестры", e, () => viewSemesters(id, rid)); return; }
+    if (rid !== S.renderId) return;
+    if (id) { const sid = decodeURIComponent(id); return semesterForm(sid === "new" ? null : list.find((x) => x.id === sid)); }
+    $view.innerHTML = `<div class="nq-sec-h"><h2>Семестры</h2><a class="btn btn-primary btn-sm" href="#/semesters/new" style="text-decoration:none">${ICON.plus} Новый семестр</a></div>
+      <div class="nq-sub" style="margin:-4px 0 12px">Студент записывается на предметы в окно регистрации. После него ещё неделю можно заменить предмет, потом набор фиксируется.</div>
+      ${list.length ? `<div class="card card-table"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Семестр</th><th>Статус</th><th>Регистрация</th><th class="nq-hide-sm">Замена до</th><th class="nq-hide-sm">Обучение</th><th>Группы</th><th></th></tr></thead><tbody>
+        ${list.map((x) => `<tr><td><b>${esc(x.name)}</b></td><td>${phaseChip(x.phase)}</td>
+          <td class="num">${x.reg_to ? `${dSh(x.reg_from)} – ${dSh(x.reg_to)}` : '<span class="muted2">не задана</span>'}</td>
+          <td class="num nq-hide-sm">${x.change_to ? dSh(x.change_to) : "—"}</td><td class="num nq-hide-sm">${x.starts ? `${dSh(x.starts)} – ${dSh(x.ends)}` : "—"}</td>
+          <td>${x.groups.length ? esc(x.groups.join(", ")) : '<span class="muted2">—</span>'}</td>
+          <td class="right"><a class="btn btn-secondary btn-sm" href="#/semesters/${enc(x.id)}" style="text-decoration:none">Сроки</a></td></tr>`).join("")}</tbody></table></div></div>`
+        : emptyArt("Семестров пока нет", "Создайте семестр и задайте окно регистрации", '<a class="btn btn-primary btn-sm" href="#/semesters/new" style="text-decoration:none">Создать семестр</a>')}`;
+  }
+  function semesterForm(x) {
+    const v = (k) => esc(x && x[k] ? x[k] : "");
+    const dateF = (k, label, hint) => `<label class="nq-field"><span>${label}</span><input class="input" type="date" name="${k}" value="${v(k)}">${hint ? `<span class="hint">${hint}</span>` : ""}</label>`;
+    $view.innerHTML = `${backLink("#/semesters", "К семестрам")}
+      <div class="card" style="margin-top:8px;max-width:820px"><div class="card-h">${x ? esc(x.name) : "Новый семестр"} ${x ? phaseChip(x.phase) : ""}</div>
+      <form class="nq-form" id="s-form">
+        <label class="nq-field full"><span>Название</span><input class="input" name="name" required maxlength="40" value="${v("name")}" placeholder="Весна 2027"></label>
+        ${dateF("reg_from", "Регистрация открывается")}${dateF("reg_to", "Регистрация закрывается", "Включительно")}
+        ${dateF("change_to", "Замена предмета до", "Пусто — через 7 дней после регистрации")}<span></span>
+        ${dateF("starts", "Начало обучения")}${dateF("ends", "Конец семестра")}
+        <div class="full" id="s-preview"></div>
+        <div class="nq-actions full"><button class="btn btn-primary" type="submit">${x ? "Сохранить сроки" : "Создать семестр"}</button>
+          ${x ? '<button class="btn btn-secondary" type="button" id="s-close">Закрыть регистрацию сейчас</button>' : ""}
+          <a class="btn btn-ghost" href="#/semesters" style="text-decoration:none">Отмена</a></div>
+        <div id="s-msg" class="full"></div></form></div>`;
+    const f = document.getElementById("s-form");
+    const data = () => Object.fromEntries(["name", "reg_from", "reg_to", "change_to", "starts", "ends"].map((k) => [k, f[k].value || null]));
+    const preview = () => {
+      const d = data();
+      if (d.reg_to && !d.change_to) { const t = new Date(d.reg_to + "T00:00:00"); t.setDate(t.getDate() + 7); d.change_to = t.toLocaleDateString("sv-SE"); }
+      const code = !d.reg_to ? "open" : "registration";
+      document.getElementById("s-preview").innerHTML = d.reg_to ? semTimeline({ ...d, phase: { code } }) : '<div class="nq-sub">Пока окно регистрации не задано, студенты могут записываться в любое время.</div>';
+    };
+    f.oninput = preview; preview();
+    const save = async (d) => {
+      try {
+        if (x) await api(`/api/campus/semesters/${enc(x.id)}`, { method: "PUT", data: d }); else await api("/api/campus/semesters", d);
+        go("#/semesters");
+      } catch (err) { document.getElementById("s-msg").innerHTML = `<div class="toast error" role="alert">${esc(err.message)}</div>`; }
+    };
+    f.onsubmit = (e) => { e.preventDefault(); save(data()); };
+    const cl = document.getElementById("s-close");
+    if (cl) cl.onclick = () => {
+      // регистрация закрыта со вчерашнего дня: с сегодня идёт неделя замены
+      const t = new Date(); t.setDate(t.getDate() - 1); const y = t.toLocaleDateString("sv-SE"); t.setDate(t.getDate() + 7);
+      const d = data(); d.reg_to = y; d.change_to = t.toLocaleDateString("sv-SE");
+      if (!d.reg_from || d.reg_from > y) d.reg_from = y;
+      save(d);
+    };
+  }
+
   async function viewGroups(id, params, rid) {
     if (id === "new") return groupForm(null, rid);
     $view.innerHTML = loading("группы");
@@ -1870,7 +2219,8 @@
     const teachers = (users || []).filter((u) => u.role === "teacher");
     const html = `<form class="nq-form" id="g-form">
         <label class="nq-field"><span>Название</span><input class="input" name="name" required maxlength="60" value="${esc(g ? g.name : "")}" placeholder="Например: ИС-23"></label>
-        <label class="nq-field"><span>Семестр</span><input class="input" name="semester" maxlength="40" value="${esc(g ? g.semester || "" : "")}" placeholder="Весна 2027"></label>
+        <label class="nq-field"><span>Семестр</span><input class="input" name="semester" maxlength="40" list="g-sems" value="${esc(g ? g.semester || "" : "")}" placeholder="Весна 2027"><datalist id="g-sems"></datalist>
+          <span class="hint">Сроки регистрации задаются в разделе <a href="#/semesters">Семестры</a></span></label>
         <label class="nq-field"><span>Лимит кредитов на семестр</span><input class="input" name="credit_limit" type="number" min="1" max="90" value="${g ? g.credit_limit : 30}" required></label>
         ${teachers.length ? `<label class="nq-field"><span>Преподаватель группы</span><select class="select" name="teacher"><option value="">Не назначен</option>
           ${teachers.map((t) => `<option value="${esc(t.id)}"${g && (g.teachers || []).includes(t.id) ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>` : ""}
@@ -1888,6 +2238,7 @@
   }
   function wireGroupForm(g) {
     const f = document.getElementById("g-form");
+    api("/api/campus/semesters").then((ls) => { const dl = document.getElementById("g-sems"); if (dl) dl.innerHTML = ls.map((x) => `<option value="${esc(x.name)}">`).join(""); }).catch(() => {});
     f.onsubmit = async (e) => {
       e.preventDefault();
       const data = { name: f.name.value, semester: f.semester.value, credit_limit: +f.credit_limit.value || 30,
@@ -2000,11 +2351,159 @@
     });
   }
 
+
+  // ---------- исследование: согласие, входной и итоговый тест, анкеты ----------
+  const STUDY_GATE = ["consent", "pretest"];           // без них задания закрыты
+  const STUDY_TODO = ["consent", "pretest", "post", "imi", "sus"];
+  function studyBanner(p) {
+    if (!p || !["post", "imi", "sus"].includes(p.experiment)) return "";
+    return `<section class="card nq-study-banner" role="note"><div><b>Итоговый этап исследования</b>
+      <div class="nq-sub">Пройдите итоговый тест и ответьте на две короткие анкеты, это около 15 минут.</div></div>
+      <a class="btn btn-primary" style="text-decoration:none" href="#/study">Начать ${ICON.next}</a></section>`;
+  }
+  async function viewStudy(params, rid) {
+    $view.innerHTML = loading("исследование");
+    let st;
+    try { st = await api(`/api/experiment/state?user=${enc(S.user)}`); }
+    catch (e) { if (rid === S.renderId) errorBlock($view, "исследование", e, () => viewStudy(params, rid)); return; }
+    if (rid !== S.renderId) return;
+    const done = async () => { S.profile = null; await loadProfile(true); go("#/study", true); };
+    const fail = (box, e) => { box.innerHTML = `<div class="toast error" role="alert">${esc(e.message)}</div>`; };
+    const steps = ["Согласие", "Входной тест", "Задания курса", "Итоговый тест", "Анкеты"];
+    const at = { consent: 0, pretest: 1, ready: 2, post: 3, imi: 4, sus: 4, done: 5 }[st.stage] ?? 0;
+    const stepper = `<ol class="nq-stepper" aria-label="Этапы исследования">${steps.map((t, i) =>
+      `<li class="${i < at ? "done" : i === at ? "now" : ""}"${i === at ? ' aria-current="step"' : ""}><span>${i < at ? "✓" : i + 1}</span>${t}</li>`).join("")}</ol>`;
+
+    if (st.stage === "consent") {
+      const c = st.consent_text;
+      $view.innerHTML = `<div class="nq-study">${stepper}<section class="card nq-study-card">
+        <h2 class="nq-hero-t">${esc(c.title)}</h2>${c.paragraphs.map((x) => `<p>${esc(x)}</p>`).join("")}
+        <div id="st-msg"></div>
+        <div class="nq-actions"><button class="btn btn-primary" type="button" data-agree="1">${esc(c.agree)}</button>
+          <button class="btn btn-secondary" type="button" data-agree="0">${esc(c.decline)}</button></div></section></div>`;
+      $view.querySelectorAll("[data-agree]").forEach((b) => b.onclick = async () => {
+        $view.querySelectorAll("[data-agree]").forEach((x) => x.disabled = true);
+        try { await api("/api/experiment/consent", { user_id: S.user, agree: b.dataset.agree === "1" }); await done(); }
+        catch (e) { fail(document.getElementById("st-msg"), e); $view.querySelectorAll("[data-agree]").forEach((x) => x.disabled = false); }
+      });
+      return;
+    }
+    if (st.stage === "pretest" || st.stage === "post") {
+      const kind = st.stage === "pretest" ? "pre" : "post";
+      let t;
+      try { t = await api(`/api/experiment/test/${kind}?user=${enc(S.user)}`); }
+      catch (e) { if (rid === S.renderId) errorBlock($view, "тест", e, () => viewStudy(params, rid)); return; }
+      if (rid !== S.renderId) return;
+      const started = Date.now();
+      $view.innerHTML = `<div class="nq-study">${stepper}<form class="card nq-study-card" id="st-form">
+        <h2 class="nq-hero-t">${esc(t.title)}</h2>
+        <p class="nq-sub">${t.items.length} вопросов «что выведет программа». Отвечайте сами, без запуска кода: результат не влияет на оценку${kind === "pre" ? ", а задания подстроятся под ваш уровень" : ""}.</p>
+        ${t.items.map((it, i) => `<fieldset class="nq-q" aria-labelledby="q-${esc(it.id)}"><div class="nq-q-h" id="q-${esc(it.id)}"><b>${i + 1}.</b> Что выведет программа? <span class="muted2">${esc(it.topic)}</span></div>
+          <pre class="nq-code"><code>${highlight(it.code)}</code></pre>
+          <div class="nq-options">${it.options.map((o) => `<label class="nq-option"><input type="radio" name="${esc(it.id)}" value="${esc(o)}"><span class="mono">${esc(o)}</span></label>`).join("")}</div></fieldset>`).join("")}
+        <div id="st-msg"></div>
+        <div class="nq-actions spread"><span class="muted num" id="st-left"></span><button class="btn btn-primary" type="submit" id="st-send" disabled>Отправить ответы</button></div></form></div>`;
+      const f = document.getElementById("st-form"), send = document.getElementById("st-send"), left = document.getElementById("st-left");
+      const answered = () => t.items.filter((it) => f.querySelector(`input[name="${CSS.escape(it.id)}"]:checked`)).length;
+      const upd = () => { const a = answered(); send.disabled = a < t.items.length; left.textContent = `Отвечено ${a} из ${t.items.length}`; };
+      f.onchange = upd; upd();
+      f.onsubmit = async (e) => {
+        e.preventDefault(); send.disabled = true;
+        const answers = Object.fromEntries(t.items.map((it) => [it.id, f.querySelector(`input[name="${CSS.escape(it.id)}"]:checked`).value]));
+        try {
+          const r = await api(`/api/experiment/test/${kind}`, { user_id: S.user, answers, duration_sec: Math.round((Date.now() - started) / 1000) });
+          S.studyResult = r; await done();
+        } catch (er) { fail(document.getElementById("st-msg"), er); send.disabled = false; }
+      };
+      return;
+    }
+    if (st.stage === "imi" || st.stage === "sus") {
+      let sv;
+      try { sv = await api(`/api/experiment/survey/${st.stage}`); }
+      catch (e) { if (rid === S.renderId) errorBlock($view, "анкету", e, () => viewStudy(params, rid)); return; }
+      if (rid !== S.renderId) return;
+      const scale = Array.from({ length: sv.scale }, (_, i) => i + 1);
+      $view.innerHTML = `<div class="nq-study">${stepper}<form class="card nq-study-card" id="st-form">
+        <h2 class="nq-hero-t">${esc(sv.title)}</h2>
+        <p class="nq-sub">Отметьте, насколько вы согласны с каждым утверждением: 1 — ${esc(sv.low)}, ${sv.scale} — ${esc(sv.high)}. Правильных ответов нет.</p>
+        <div class="nq-likert">${sv.items.map((it, i) => `<fieldset class="nq-likert-row" aria-labelledby="l-${esc(it.id)}"><div class="nq-likert-t" id="l-${esc(it.id)}">${i + 1}. ${esc(it.text)}</div>
+          <div class="nq-likert-scale">${scale.map((v) => `<label title="${v}"><input type="radio" name="${esc(it.id)}" value="${v}"><span>${v}</span></label>`).join("")}</div></fieldset>`).join("")}</div>
+        <div id="st-msg"></div>
+        <div class="nq-actions spread"><span class="muted num" id="st-left"></span><button class="btn btn-primary" type="submit" id="st-send" disabled>Отправить</button></div></form></div>`;
+      const f = document.getElementById("st-form"), send = document.getElementById("st-send"), left = document.getElementById("st-left");
+      const answered = () => sv.items.filter((it) => f.querySelector(`input[name="${CSS.escape(it.id)}"]:checked`)).length;
+      const upd = () => { const a = answered(); send.disabled = a < sv.items.length; left.textContent = `Отвечено ${a} из ${sv.items.length}`; };
+      f.onchange = upd; upd();
+      f.onsubmit = async (e) => {
+        e.preventDefault(); send.disabled = true;
+        const answers = Object.fromEntries(sv.items.map((it) => [it.id, +f.querySelector(`input[name="${CSS.escape(it.id)}"]:checked`).value]));
+        try { await api(`/api/experiment/survey/${st.stage}`, { user_id: S.user, answers }); await done(); }
+        catch (er) { fail(document.getElementById("st-msg"), er); send.disabled = false; }
+      };
+      return;
+    }
+    const r = S.studyResult; S.studyResult = null;
+    const msg = {
+      ready: ["Спасибо, входной тест пройден", r ? `Ваш результат: ${r.score} из ${r.max}. Задания курса уже подобраны под ваш уровень.` : "Можно переходить к заданиям курса. Итоговый тест откроет преподаватель в конце семестра."],
+      done: ["Спасибо за участие!", "Все этапы исследования пройдены. Платформой можно пользоваться дальше как обычно."],
+      excluded: ["Вы не участвуете в исследовании", "Платформой можно пользоваться как обычно, ваши данные в исследование не войдут. Если передумаете, скажите преподавателю."],
+      off: ["Исследование сейчас не проводится", "Можно заниматься как обычно."],
+    }[st.stage] || ["Готово", ""];
+    $view.innerHTML = `<div class="nq-study">${st.stage === "excluded" || st.stage === "off" ? "" : stepper}<section class="card nq-study-card">
+      <h2 class="nq-hero-t">${esc(msg[0])}</h2><p>${esc(msg[1])}</p>
+      <div class="nq-actions"><a class="btn btn-primary" style="text-decoration:none" href="#/home">На главную ${ICON.next}</a></div></section></div>`;
+  }
+
+  async function loadStudyCard(rid) {
+    let d;
+    try { d = await api("/api/teacher/experiment"); } catch (e) { return; }
+    if (rid !== S.renderId || !d.enabled) return;   // карточка появляется, только когда идёт эксперимент
+    const box = document.createElement("div");
+    $view.prepend(box);
+    const f = (x, k = 2) => (x == null ? "—" : Number(x).toFixed(k).replace(".", ","));
+    const pc = (x) => (x == null ? "—" : Math.round(x * 100) + " %");
+    box.innerHTML = `<div class="card card-table" style="margin-bottom:16px"><div class="list-filters spread">
+        <div><b>Исследование</b> <span class="muted">· согласились ${d.consented} из ${d.invited}${d.declined ? `, отказались ${d.declined}` : ""}</span></div>
+        <div class="row" style="gap:10px"><label class="nq-switch"><input type="checkbox" id="st-phase"${d.post_open ? " checked" : ""}><span></span><b>Итоговый этап ${d.post_open ? "открыт" : "закрыт"}</b></label>
+          <button class="btn btn-secondary btn-sm" type="button" data-csvpath="/api/teacher/experiment/export.csv" data-name="experiment">Тесты и анкеты CSV</button></div></div>
+      <div class="nq-scroll"><table class="tbl"><thead><tr><th>Группа</th><th class="right">Участников</th><th class="right nq-hide-sm">Страты н/с/в</th>
+        <th class="right">Входной</th><th class="right">Итоговый</th><th class="right">Прирост</th><th class="right nq-hide-sm">IMI интерес</th><th class="right nq-hide-sm">SUS</th></tr></thead>
+      <tbody>${Object.entries(d.by_condition).map(([k, c]) => `<tr><td>${condChip(k)}</td>
+        <td class="right num">${c.n}</td><td class="right num nq-hide-sm">${c.strata.join(" / ")}</td>
+        <td class="right num">${pc(c.pre_mean)}</td><td class="right num">${pc(c.post_mean)} <span class="nq-sub">${c.post_done}/${c.n}</span></td>
+        <td class="right num">${c.gain_mean == null ? "—" : (c.gain_mean > 0 ? "+" : "") + Math.round(c.gain_mean * 100) + " п.п."}</td>
+        <td class="right num nq-hide-sm">${f(c.imi_interest)}</td><td class="right num nq-hide-sm">${f(c.sus, 1)}</td></tr>`).join("")}</tbody></table></div>
+      <div class="nq-sub" style="padding:10px 18px">Группа назначается после входного теста методом минимизации внутри страты (нижняя, средняя, верхняя треть по тесту). Итоговый этап открывает итоговый тест и анкеты IMI и SUS.</div></div>`;
+    const ph = document.getElementById("st-phase");
+    ph.onchange = async () => {
+      ph.disabled = true;
+      try { await api("/api/teacher/experiment/phase", { method: "PUT", data: { post_open: ph.checked } }); ph.parentElement.querySelector("b").textContent = `Итоговый этап ${ph.checked ? "открыт" : "закрыт"}`; }
+      catch (e) { ph.checked = !ph.checked; }
+      ph.disabled = false;
+    };
+    box.querySelector("[data-csvpath]").onclick = (e) => downloadCsv(e.currentTarget);
+  }
+  async function downloadCsv(b) {
+    b.disabled = true;
+    try {
+      const headers = {};
+      if (AUTH.on) headers.Authorization = "Bearer " + await freshToken();
+      if (S.token) headers["X-Teacher-Token"] = S.token;
+      const r = await fetch(b.dataset.csvpath, { headers });
+      if (!r.ok) throw new Error("ошибка " + r.status);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await r.blob()); a.download = `${b.dataset.name}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e) { b.insertAdjacentHTML("afterend", `<span class="toast error" role="alert">CSV: ${esc(e.message)}</span>`); }
+    finally { b.disabled = false; }
+  }
+
   // ---------- три кабинета: у каждой роли своё меню и свои экраны ----------
   const NI = {
     home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
     enroll: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M6 9.5V15c0 1.5 2.7 3 6 3s6-1.5 6-3V9.5"/><path d="M21 7.5V13"/>',
     tasks: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+    learn: '<path d="M3 5.5C5.5 4 8.5 4 12 6c3.5-2 6.5-2 9-.5V19c-2.5-1.5-5.5-1.5-9 .5-3.5-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/>',
     leaderboard: '<path d="M8 21V11M12 21V5M16 21v-7"/><path d="M4 21h16"/>',
     analytics: '<path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 15l3-4 3 2 5-6"/>',
     cabinet: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
@@ -2014,13 +2513,14 @@
     groups: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17c.7-1.8 2-2.7 3.5-2.7s2.8.9 3.5 2.7M14 10h4M14 14h4"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><path d="M17 8v6M14 11h6"/>',
     catalog: '<path d="M4 4h6v16H4zM10 4h4v16h-4z"/><path d="M14.5 5l4-1 2.5 15.5-4 1z"/>',
+    semesters: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
   };
   const NAVS = {
-    student: [["home", "Главная"], ["enroll", "Запись на курсы"], ["tasks", "Задания"], ["leaderboard", "Рейтинг"],
+    student: [["home", "Главная"], ["enroll", "Семестр"], ["learn", "Учебник"], ["tasks", "Задания"], ["leaderboard", "Рейтинг"],
       ["analytics", "Аналитика"], ["cabinet", "Личный кабинет"]],
     teacher: [["home", "Главная"], ["admin", "Мои курсы"], ["import", "Курс из силлабуса", "#/admin/import"],
       ["group", "Студенты"], ["analytics", "Аналитика", "#/analytics?scope=group"], ["cabinet", "Личный кабинет"]],
-    admin: [["home", "Обзор"], ["groups", "Группы"], ["users", "Пользователи"], ["catalog", "Каталог курсов"],
+    admin: [["home", "Обзор"], ["semesters", "Семестры"], ["groups", "Группы"], ["users", "Пользователи"], ["catalog", "Каталог курсов"],
       ["cabinet", "Личный кабинет"]],
   };
   const ROLE_CHIP = { student: "Кабинет студента", teacher: "Кабинет преподавателя", admin: "Администрирование" };
@@ -2036,9 +2536,9 @@
     document.getElementById("tabs").innerHTML = items.map(([k, t, h]) => `<a class="hr-tab" href="${href(k, h)}" data-tab="${k}">${t}</a>`).join("");
   }
   const VIEWS = {
-    student: ["home", "enroll", "tasks", "task", "leaderboard", "analytics", "cabinet"],
+    student: ["home", "enroll", "learn", "tasks", "task", "leaderboard", "analytics", "cabinet", "study"],
     teacher: ["home", "admin", "group", "analytics", "cabinet", "task", "tasks"],
-    admin: ["home", "groups", "users", "catalog", "cabinet"],
+    admin: ["home", "semesters", "groups", "users", "catalog", "cabinet"],
   };
 
   // ---------- маршрутизация ----------
@@ -2076,6 +2576,7 @@
     paintTitle(view);
     paintSideUser();
     if (role === "admin") {
+      if (view === "semesters") return viewSemesters(id, rid);
       if (view === "groups") return viewGroups(id, params, rid);
       if (view === "users") return viewUsers(params, rid);
       if (view === "catalog") return viewCatalog(params, rid);
@@ -2091,7 +2592,13 @@
       if (view === "tasks") return viewTasks(params, rid);
       return viewTeacherHome(params, rid);
     }
+    // исследование: пока нет согласия и входного теста, вместо заданий — экран исследования
+    if (view === "study" || (STUDY_GATE.includes(S.profile.experiment) && view !== "cabinet")) {
+      paintTitle("study");
+      return viewStudy(params, rid);
+    }
     if (view === "enroll") return viewEnroll(params, rid);
+    if (view === "learn") return viewLearn(params, rid);
     if (view === "task" && id) return viewTask(id, rid, params);
     if (view === "leaderboard") return viewLeaderboard(params, rid);
     if (view === "cabinet") return viewCabinet(params, rid);

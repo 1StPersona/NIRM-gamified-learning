@@ -41,7 +41,7 @@ def c(monkeypatch):
     app.state.store = MemoryStore()
     app.state.explore_rate = 0.0
     yield TestClient(app)
-    for cid in {t.course for t in catalog.CATALOG.values()} - {catalog.BUILTIN_COURSE}:
+    for cid in {t.course for t in catalog.CATALOG.values()} - {catalog.BUILTIN_COURSE, "arena"}:   # встроенные курсы не трогаем
         catalog.unregister_course(cid)
 
 
