@@ -50,3 +50,9 @@ e2e:           # нужен playwright: pip install playwright && python -m play
 
 .PHONY: demo e2e
 >>>>>>> origin/claude/project-thread-qmblaa
+
+survey:        # анкета: пересобрать docs/survey/ (Apps Script для Google Формы и текст анкеты)
+	$(PY) -m analysis.survey_items
+
+survey-analyze: # анализ выгрузки ответов: make survey-analyze CSV=ответы.csv
+	$(PY) -m analysis.survey $(CSV)
