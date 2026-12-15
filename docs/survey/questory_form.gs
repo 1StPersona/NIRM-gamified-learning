@@ -18,7 +18,6 @@ function createQuestorySurvey() {
     form.setCollectEmail(false);
   }
   form.setLimitOneResponsePerUser(false);  // true потребовало бы входа в Google
-  form.setRequireLogin && form.setRequireLogin(false);
   form.setAllowResponseEdits(false);
   form.setShowLinkToRespondAgain(false);
   form.setPublishingSummary(false);

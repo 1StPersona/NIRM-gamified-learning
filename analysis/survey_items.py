@@ -159,7 +159,6 @@ def build_apps_script() -> str:
     a("    form.setCollectEmail(false);")
     a("  }")
     a("  form.setLimitOneResponsePerUser(false);  // true потребовало бы входа в Google")
-    a("  form.setRequireLogin && form.setRequireLogin(false);")
     a("  form.setAllowResponseEdits(false);")
     a("  form.setShowLinkToRespondAgain(false);")
     a("  form.setPublishingSummary(false);")
